@@ -24,6 +24,8 @@
 
     <div class="spacer"></div>
 
+    <button class="btn ghost small" id="doctorBtn" title="Check Docker, the local CM, the Sitecore CLI and your login">Check setup</button>
+
     <div class="profile-bar">
       <select id="profileSelect" title="Saved sync sets"><option value="">Unsaved selection</option></select>
       <button class="btn ghost small" id="saveProfile">Save</button>
@@ -58,10 +60,10 @@
 
     <!-- MIDDLE: sync -->
     <section class="card pane sync-pane">
-        <div class="card-head"><h2><span class="num">2</span> Sync to local</h2><span class="count" id="selCount">0 selected</span></div>
+        <div class="card-head"><h2><span class="num">2</span> <span id="syncTitle">Sync to local</span></h2><span class="count" id="selCount">0 selected</span></div>
         <div class="sel-list" id="selection"><div class="empty small">Tick pages or folders in the tree.</div></div>
 
-        <div class="auto-note">Brings everything these items need: templates, renderings, datasources, media and parent folders. Nothing on your machine is deleted without asking.</div>
+        <div class="auto-note" id="autoNote">Brings everything these items need: templates, renderings, datasources, media and parent folders. Nothing on your machine is deleted without asking.</div>
 
         <label class="switch">
           <input type="checkbox" id="optDelta" />
@@ -73,7 +75,7 @@
           <span class="track"></span>
           <span class="switch-text"><b>Include media</b><small>Images and files the pages use. Turn off for a faster sync of large sites; images then show as missing locally.</small></span>
         </label>
-        <label class="switch">
+        <label class="switch" id="maskSwitch">
           <input type="checkbox" id="maskOn" />
           <span class="track"></span>
           <span class="switch-text"><b>Mask personal data</b><small>Blanks fields like Email and Phone and scrubs email addresses before content reaches your machine.</small></span>
@@ -83,7 +85,7 @@
           <button class="btn primary big full" id="syncBtn" title="Brings everything the selected items need: templates, renderings, datasources, media and parent folders. Nothing on your machine is deleted without asking.">Sync to local</button>
           <div class="sub-actions">
             <button class="link" id="previewBtn">Preview first</button>
-            <span>·</span>
+            <span id="dryRunSep">·</span>
             <button class="link" id="dryRunBtn">Dry run (pull only)</button>
             <button class="link danger hidden" id="cancelBtn">Cancel</button>
           </div>
@@ -122,8 +124,9 @@
 
       <div class="grid2">
         <label>From (cloud)<select id="source"></select></label>
-        <label>To (local)<select id="target"></select></label>
+        <label>To<select id="target"></select></label>
       </div>
+      <div class="hint hidden" id="copyNote">Copying to a cloud environment uses Sitecore's Content Transfer API. It needs the Organization Admin or Owner role, or an automation client for each environment.</div>
 
       <div class="notice hidden" id="noCloud">No cloud environment is connected yet. Pick one below, or paste its ID.</div>
       <button type="button" class="link left" id="toggleAddEnv">+ Add cloud environment</button>
@@ -153,7 +156,16 @@
         <label class="check"><input type="checkbox" id="remember" checked /> Remember on this computer (encrypted)</label>
       </div>
 
+      <div id="targetAuth" class="hidden">
+        <div class="field-label">Target environment sign-in <span class="hint">(optional: leave empty to use your CLI login)</span></div>
+        <div class="grid2">
+          <label>Client ID <input id="tgtClientId" autocomplete="off" spellcheck="false" /></label>
+          <label>Client secret <input id="tgtClientSecret" type="password" autocomplete="off" /></label>
+        </div>
+      </div>
+
       <div class="dialog-foot">
+        <button type="button" class="link" id="doctorLink">Check setup</button>
         <span class="status" id="connStatus"></span>
         <button type="button" class="btn primary" id="connectBtn">Connect</button>
       </div>
@@ -192,6 +204,33 @@
       <div class="dialog-foot"><span class="grow"></span>
         <button class="btn ghost" value="cancel">Cancel</button>
         <button class="btn primary" value="save" id="nameSave">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Copy to cloud environment: confirmation -->
+  <dialog id="copyDialog">
+    <form method="dialog" class="dialog">
+      <div class="dialog-head"><h2 id="copyTitle">Copy to environment</h2></div>
+      <p class="hint" id="copyIntro"></p>
+      <ul class="copy-facts" id="copyFacts"></ul>
+      <div class="notice hidden" id="copyProd">This looks like a <b>production</b> environment. Type its name to confirm.</div>
+      <label class="hidden" id="copyTypeLabel">Environment name<input id="copyTypeInput" autocomplete="off" spellcheck="false" /></label>
+      <div class="dialog-foot"><span class="grow"></span>
+        <button class="btn ghost" value="cancel">Cancel</button>
+        <button class="btn primary" value="copy" id="copyGo">Copy</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Check setup -->
+  <dialog id="doctorDialog">
+    <form method="dialog" class="dialog wide">
+      <div class="dialog-head"><h2>Check setup</h2><button class="icon-btn" value="close" title="Close">✕</button></div>
+      <div class="doctor-list" id="doctorList"></div>
+      <div class="dialog-foot">
+        <span class="status" id="doctorSummary"></span>
+        <button type="button" class="btn small" id="doctorAgain">Check again</button>
       </div>
     </form>
   </dialog>

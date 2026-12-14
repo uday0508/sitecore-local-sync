@@ -58,7 +58,7 @@
     hasUserJson: true, hasToolManifest: true,
     endpoints: [
       { name: 'xmCloud', host: 'https://xmclouddeploy-api.sitecorecloud.io/', isLocal: false, kind: 'login' },
-      { name: 'prod', host: 'https://xmc-acme-prod.sitecorecloud.io', isLocal: false, kind: 'cloud' },
+      { name: 'prod', host: 'https://xmc-acme-prod.sitecorecloud.io', isLocal: false, kind: 'cloud', looksProd: true },
       { name: 'uat', host: 'https://xmc-acme-uat.sitecorecloud.io', isLocal: false, kind: 'cloud' },
       { name: 'local', host: 'https://xmcloudcm.localhost', isLocal: true, kind: 'local' },
     ],
@@ -148,8 +148,35 @@
       emit({ type: 'log', level: 'info', message: `Plan ready: ${current.plan.includes.length} include(s)` });
       return okr(current);
     }, arg),
+    doctor: async () => {
+      await wait(700);
+      const checks = [
+        { id: 'project', label: 'Project', status: 'ok', detail: 'C:\\Projects\\acme-sitecoreai' },
+        { id: 'cli', label: 'Sitecore CLI', status: 'ok', detail: 'Version 6.0.23' },
+        { id: 'plugins', label: 'CLI plugins', status: 'ok', detail: 'Serialization and XM Cloud plugins installed' },
+        { id: 'login', label: 'Cloud login', status: 'ok', detail: 'Signed in (checked with "prod")' },
+        { id: 'docker', label: 'Docker', status: 'ok', detail: 'CM container "acme-cm-1" is running (Up 2 hours (healthy))' },
+        { id: 'local-cm', label: 'Local CM', status: 'ok', detail: 'https://xmcloudcm.localhost answers · Authoring API works (2 site(s))' },
+        { id: 'base-image', label: 'CM base image', status: 'warn', detail: 'scr.sitecore.com/xmcloud/xmcloud-cm:1-ltsc2022 is 47 days old (tag 1-ltsc2022). Cloud environments get the newest base image on every deployment, so your local CM can behave differently from the cloud.', fix: 'Pull the newest images and restart: run ./up.ps1 (it fetches the latest base image), or "docker compose pull" then "docker compose up -d".' },
+      ];
+      return okr({ checks, summary: { ok: 6, warn: 1, fail: 0, skip: 0 }, healthy: true });
+    },
     run: (arg) => cancellable(async ({ profile, dryRun }) => {
       const step = (s, status, detail) => emit({ type: 'step', id: s, status, detail });
+      if (profile.target !== 'local') {
+        // Copy to a cloud environment (Content Transfer API).
+        const n = current.plan.includes.reduce((a, i) => a + (i.scope === 'SingleItem' ? 1 : 6), 0);
+        step('pull', 'running', 'exporting'); emit({ type: 'log', level: 'info', message: `Starting the export in https://xmc-acme-${profile.source}.sitecorecloud.io (${current.plan.includes.length} tree(s)).` });
+        await cw(900); step('pull', 'done', `${n} item(s) exported`);
+        step('check', 'running', 'uploading');
+        for (let k = 1; k <= 4; k++) { await cw(250); step('check', 'running', `chunk ${k}/4`); }
+        step('check', 'done', '4 chunk(s) uploaded');
+        step('push', 'running', 'importing'); await cw(900); step('push', 'done', `${n} item(s) imported`);
+        emit({ type: 'log', level: 'info', message: `Import finished: ${n} of ${n} item(s) written to the target.` });
+        const report = { at: new Date().toISOString(), status: 'completed', kind: 'copy', source: profile.source, target: profile.target, mode: 'full', profile: profile.name, counts: { includes: current.plan.includes.length, exported: n, imported: n, alreadyInTarget: 9, skippedItems: 0 }, issues: [{ type: 'notice', severity: 'info', path: '', detail: `9 template(s), rendering(s) and folder(s) already exist in the target with the same ID, so they were not copied.`, fix: 'Nothing to do.' }] };
+        emit({ type: 'report', report });
+        return okr({ pulled: n, copied: n, copy: true, report });
+      }
       step('prepare', 'running'); await cw(200); step('prepare', 'done', 'DevSync data folder');
       step('pull', 'running', profile.source);
       emit({ type: 'log', level: 'cmd', message: `> dotnet sitecore ser pull -n ${profile.source}` });

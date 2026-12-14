@@ -30,6 +30,8 @@ const TYPE_LABEL = {
   'broken-clone': 'Clone source missing',
   'clone-unlinked': 'Clone not linked',
   'invalid-file': 'Skipped: invalid file',
+  'copy-validation': 'Check in target',
+  'copy-partial': 'Not all items copied',
   notice: 'Notice',
   error: 'Sync stopped',
 };

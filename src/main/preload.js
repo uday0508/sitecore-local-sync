@@ -25,6 +25,7 @@ contextBridge.exposeInMainWorld('devsync', {
   openWorkspace: () => ipcRenderer.invoke('shell:open', {}),
   removeLegacy: call('project:removeLegacy'),
   saveReport: call('report:save'),
+  doctor: call('doctor:run'),
   onEvent: (fn) => ipcRenderer.on('sync:event', (_e, ev) => fn(ev)),
   onConflicts: (fn) => ipcRenderer.on('sync:conflicts', (_e, list) => fn(list)),
   resolveConflicts: call('sync:resolve'),

@@ -18,6 +18,9 @@ Save the selection as a profile, and next time flip **"Only what changed since l
 
 ## Features
 
+- **Check setup**: one click checks the Sitecore CLI and its plugins, your cloud login, Docker and the CM container, the local CM (HTTPS certificate and Authoring API) and how old your local CM base image is. Every problem comes with the fix. Cloud environments get the newest base image on every deployment, so an old local image is flagged before it causes "works locally, breaks in the cloud" bugs.
+- **Copy to another cloud environment** (for example dev → QA) with Sitecore's Content Transfer API and Item Transfer API, the replacement for Package Designer. See [Copy to another cloud environment](#copy-to-another-cloud-environment).
+- **AI agents (MCP server)**: Copilot agent mode, Cursor and Claude can check the setup, browse content, preview and sync to your local CM. See [AI agents](#ai-agents-mcp-server).
 - **Resizable panels**: drag the separators between panels (double-click to reset). Sizes are remembered.
 
 - **Include media** (on by default): turn it off to sync pages without the images and files they use. Faster for large sites; the report says how many media items were left out. Media you select yourself is always synced.
@@ -38,7 +41,7 @@ Save the selection as a profile, and next time flip **"Only what changed since l
 | Your local definitions are safe | Templates and renderings are pushed **create-if-missing** (`CreateOnly`, whole template subtree), so a template you're changing on your branch is never overwritten. |
 | Remembers where you left off | Last project, environments, sign-in mode and profile are kept in the app's settings. On launch it reopens the project and reconnects automatically. |
 | Delta sync | Uses the master index to find items updated since the last successful sync and pulls only those, with their dependencies. |
-| Safe by default | Read-only against the cloud (GraphQL mutations are blocked in code). Pushes only to `localhost` / `*.localhost` hosts. Default push mode never deletes local items. Parent folders are created *create-only*. |
+| Safe by default | The Authoring API client is read-only against the cloud (GraphQL mutations are blocked in code). Syncs push only to `localhost` / `*.localhost` hosts. A cloud environment is only written to by **Copy to environment**, after you confirm it by name, and never with a delete. Default push mode never deletes local items. Parent folders are created *create-only*. |
 | PII masking | Blanks named fields (Email, Phone, …) and scrubs email addresses from serialized YAML *before* the push. |
 | Profiles | Save sync sets ("Homepage + Products") and reopen them with one click. They're stored per user in the data folder, not in the repo. |
 | Nothing added to your repo | All of DevSync's files (CLI workspaces, pulled items, backups, profiles, history, reports) live in its own data folder: `%LOCALAPPDATA%\DevSync\projects\<id>\` on Windows. The project's `.config/dotnet-tools.json` and `nuget.config` are copied there, so the same CLI and plugins run. Pulled item files are deleted after each sync, and the newest 5 backups are kept. The only project file DevSync touches is `.sitecore/user.json`, and only the token fields the CLI refreshed. An older `<project>/.devsync` folder is migrated, and DevSync offers to delete it. |
@@ -132,7 +135,42 @@ The Content and Item Transfer APIs are a good fit for cloud → cloud, but not a
 - Sitecore documents them for SitecoreAI environments, with Azure Blob Storage on the destination. Local Docker support isn't documented.
 - Their merge strategies work by item ID, so an item at the same path with a different ID is **not** removed. You end up with two items of the same name, and `local:/Data/...` datasources resolve to whichever comes first.
 
-A Transfer API engine for cloud → cloud (for example prod → dev) is on the roadmap.
+For cloud → cloud, DevSync does use these APIs: see below.
+
+## Copy to another cloud environment
+
+Pick a cloud environment under **Copy to cloud environment** in the connection's **To** list. The middle panel becomes **Copy to &lt;environment&gt;**, and the same tree, scopes, *Only what changed* and *Include media* apply.
+
+- **The plan is the same as for a local sync**, with the target environment standing in for the local CM: DevSync works out the templates, renderings, datasources, media and parent folders the items need, and leaves out what the target already has with the same ID. Parent folders matter here: the Content Transfer API needs an item's parent chain to exist in the target with the same IDs.
+- **Merge strategy**: selected content uses `OverrideExistingItem` (items with the same ID are updated). Templates, renderings and parent folders use `KeepExistingItem` (only created when missing). `OverrideExistingTree`, the only strategy that deletes in the target, is never used.
+- **How it runs**: the export is created in the source and polled until it's ready; every chunk is streamed to the target unchanged (media chunks are marked as media); each chunk set is completed into a `.raif` file; the target imports it with the Item Transfer API (a failed import is retried once); then the export and the `.raif` file are deleted on both sides. Steps show as **Plan → Export → Upload → Import**, and the report lists anything the import flagged.
+- **Confirmation**: you see what will be copied and confirm with **Copy to &lt;environment&gt;**. For an environment whose name looks like production (`prod`, `production`, `prd`, `live`), you type its name first.
+- **Permissions**: Sitecore requires the **Organization Admin or Owner** role for these APIs. DevSync uses your CLI login by default; if the environment refuses it, create an automation client for it (Deploy → Credentials → Environment → Create credentials → Automation) and enter it under *Target environment sign-in*. The secret is stored encrypted on your computer.
+- Masking personal data and dry runs are for local syncs only. Use **Preview first** to see what would be copied.
+
+## AI agents (MCP server)
+
+DevSync includes an MCP server, so an AI agent can work with it: *"sync the Civic Type R page and its datasources to my local CM"*.
+
+| Tool | What it does |
+|---|---|
+| `devsync_status` | Project, environments, local CMs, profiles and the last result |
+| `devsync_check_setup` | The same checks as **Check setup**, with fixes |
+| `devsync_browse` | An item and its children in a cloud environment, to find paths |
+| `devsync_preview` | What a sync would bring, without changing anything |
+| `devsync_sync_to_local` | Pull and push to the **local** CM. Local items at the same path with a different ID are kept unless `onConflict` is `replace` |
+| `devsync_last_report` | The last report: status, counts, and every item that needs attention |
+
+Agents can't write to a cloud environment: copying between environments is not exposed as a tool.
+
+- **VS Code**: the extension registers the server for Copilot agent mode automatically (VS Code 1.101 or later). It appears as *DevSync for SitecoreAI* under MCP servers.
+- **Cursor, Claude Desktop and other MCP clients**: run **DevSync: Copy MCP server settings** in VS Code and paste the result into the client's MCP configuration, or point it at this repository:
+
+```json
+{ "mcpServers": { "devsync": { "command": "node", "args": ["<repo>/bin/devsync-mcp.js", "--project", "C:\\Projects\\my-sitecoreai-solution"] } } }
+```
+
+Run `npm install` in the repository first; the server needs Node.js 18 or later.
 
 ## Headless CLI
 
@@ -141,10 +179,12 @@ node bin/devsync.js endpoints
 node bin/devsync.js profiles
 node bin/devsync.js plan --profile "Homepage + Products"
 node bin/devsync.js run  --profile "Homepage + Products" [--delta] [--dry-run]
+node bin/devsync.js run  --profile "Homepage + Products" --target qa --confirm qa   # copy to a cloud environment
+node bin/devsync.js doctor                                                         # check setup; exit code 1 on problems
 ```
 
-Set `DEVSYNC_CLIENT_ID` / `DEVSYNC_CLIENT_SECRET` to use an automation client. Otherwise the CLI login session is used.
-To let the headless CLI call the local CM's API, trust the local dev certificate: set `NODE_EXTRA_CA_CERTS` to the `rootCA.pem` in the folder `mkcert -CAROOT` prints. The desktop app uses the Windows certificate store, so it needs nothing.
+Set `DEVSYNC_CLIENT_ID` / `DEVSYNC_CLIENT_SECRET` to use an automation client. Otherwise the CLI login session is used. For a copy, `DEVSYNC_TARGET_CLIENT_ID` / `DEVSYNC_TARGET_CLIENT_SECRET` sign in to the target.
+The local CM's development certificate is trusted from the OS certificate store or mkcert's `rootCA.pem`; set `DEVSYNC_LOCAL_CA` to add another file.
 
 ## Troubleshooting
 
@@ -185,7 +225,7 @@ The same app also runs inside VS Code. **Install it from the [VS Code Marketplac
 code --install-extension uday0508.devsync-sitecoreai
 ```
 
-It opens the same full-screen UI in an editor tab, themed to match VS Code, served by the same host layer (`src/host/handlers.js`). It adds **Pull latest from cloud** on any serialized `.yml`, a **Log in** prompt when the CLI login expires, and `vscode://` links for a Page Builder "Sync this page" handoff. Source: [`extension/`](extension/README.md).
+It opens the same full-screen UI in an editor tab, themed to match VS Code, served by the same host layer (`src/host/handlers.js`). It adds **Pull latest from cloud** on any serialized `.yml`, a **Log in** prompt when the CLI login expires, **DevSync: Check setup**, the MCP server for Copilot agent mode, and `vscode://` links for a Page Builder "Sync this page" handoff. Source: [`extension/`](extension/README.md).
 
 To build the `.vsix` yourself:
 
@@ -212,6 +252,7 @@ cd extension && xvfb-run -a ../node_modules/.bin/electron --no-sandbox test/webv
 ```
 src/core/       engine (no Electron dependency): auth, GraphQL client, dependencies, delta, plan, mask, workspace, profiles, sync
 src/host/       request handlers shared by the desktop app and the VS Code extension
+src/mcp/        the MCP server for AI agents (bin/devsync-mcp.js runs it over stdio)
 src/main/       Electron main process + preload (context-isolated IPC)
 src/renderer/   UI (vanilla JS, strict CSP) + demo.js mock
 bin/devsync.js  headless CLI

@@ -2,7 +2,7 @@
   "name": "devsync-sitecoreai",
   "displayName": "DevSync for SitecoreAI",
   "description": "Pull SitecoreAI cloud content into your local Docker CM, with every template, rendering, datasource and media item it depends on.",
-  "version": "0.2.6",
+  "version": "0.3.0",
   "publisher": "uday0508",
   "license": "Apache-2.0",
   "icon": "media/icon.png",
@@ -21,7 +21,10 @@
     "serialization",
     "scs",
     "headless",
-    "docker"
+    "docker",
+    "mcp",
+    "copilot",
+    "content transfer"
   ],
   "categories": [
     "Other"
@@ -34,8 +37,9 @@
   ],
   "main": "./dist/extension.js",
   "activationEvents": [
-    "workspaceContains:**/sitecore.json",
-    "onUri"
+    "onMcpServerDefinitionProvider:devsync.mcp",
+    "onUri",
+    "workspaceContains:**/sitecore.json"
   ],
   "capabilities": {
     "untrustedWorkspaces": {
@@ -90,6 +94,17 @@
       {
         "command": "devsync.showLog",
         "title": "Show log",
+        "category": "DevSync"
+      },
+      {
+        "command": "devsync.healthCheck",
+        "title": "Check setup",
+        "category": "DevSync",
+        "icon": "$(pulse)"
+      },
+      {
+        "command": "devsync.copyMcpConfig",
+        "title": "Copy MCP server settings (Cursor, Claude, other AI tools)",
         "category": "DevSync"
       }
     ],
@@ -148,7 +163,13 @@
           "markdownDescription": "Stop a Sitecore CLI command that prints nothing for this many minutes."
         }
       }
-    }
+    },
+    "mcpServerDefinitionProviders": [
+      {
+        "id": "devsync.mcp",
+        "label": "DevSync for SitecoreAI"
+      }
+    ]
   },
   "scripts": {
     "build": "node build.js",
@@ -158,6 +179,8 @@
   },
   "devDependencies": {
     "@vscode/vsce": "^3.2.0",
-    "esbuild": "^0.24.0"
+    "esbuild": "^0.24.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.6.7"
   }
 }

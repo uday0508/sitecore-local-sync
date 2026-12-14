@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0
+
+- **Check setup**: checks the Sitecore CLI and plugins, the cloud login, Docker and the CM container, the local CM (certificate and Authoring API) and the age of the local CM base image, each with a fix. In the top bar, the connection dialog, after a failed sync, and as **DevSync: Check setup**.
+- **Copy to another cloud environment** with Sitecore's Content Transfer API and Item Transfer API: same plan and dependencies as a local sync, parent folders included, `KeepExistingItem` for definitions, never deletes. Confirmation by name, typed for production-like environments.
+- **MCP server for AI agents**: status, check setup, browse, preview, sync to local and last report. Registered for Copilot agent mode automatically; **DevSync: Copy MCP server settings** for Cursor, Claude and other clients.
+- The headless CLI and the MCP server trust the local CM's certificate the same way the extension does.
+
 ## 0.2.6
 
 - Clones: pushed without their clone link first and linked again after the push, so a clone saved before its source no longer stops the sync or leaves items without language versions. A clone whose source is missing in the cloud is synced as a regular item (reported) instead of being skipped.

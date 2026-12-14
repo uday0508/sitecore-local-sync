@@ -202,7 +202,7 @@ button.link.left { align-self: flex-start; }
 .sel-item select { padding: 3px 6px; font-size: 12px; }
 
 /* ---------- progress ---------- */
-.steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; counter-reset: s; }
+.steps { list-style: none; margin: 0; padding: 0; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; counter-reset: s; }
 .steps li { border-top: 3px solid #2a3040; padding-top: 6px; font-size: 12px; color: var(--muted); }
 .steps li.running { border-color: var(--warn); color: var(--text); }
 .steps li.done { border-color: var(--ok); color: var(--text); }
@@ -333,3 +333,23 @@ body.locked .card-head .count::after { content: " · locked while running"; }
 .sync-actions { position: sticky; bottom: -16px; margin: auto -16px -16px; padding: 10px 16px 14px; background: var(--panel); border-top: 1px solid transparent; display: flex; flex-direction: column; gap: 8px; z-index: 1; }
 .sync-pane.scrolls .sync-actions { border-top-color: var(--line); box-shadow: 0 -8px 16px -12px rgba(0,0,0,.5); }
 @media (max-width: 1280px) { .sync-actions { bottom: -14px; margin: auto -14px -14px; padding: 8px 14px 12px; } }
+
+/* ---------- check setup ---------- */
+dialog#doctorDialog { width: 720px; max-width: 92vw; }
+.doctor-list { display: flex; flex-direction: column; gap: 2px; max-height: 60vh; overflow: auto; }
+.doctor-row { display: grid; grid-template-columns: 22px 130px 1fr; gap: 10px; padding: 9px 4px; border-bottom: 1px solid var(--line); align-items: start; }
+.doctor-row:last-child { border-bottom: 0; }
+.doctor-row .ico { font-weight: 700; text-align: center; border-radius: 50%; width: 20px; height: 20px; line-height: 20px; font-size: 12px; }
+.doctor-row.ok .ico { color: var(--ok); background: rgba(88,196,138,.13); }
+.doctor-row.warn .ico { color: var(--warn); background: rgba(224,166,75,.13); }
+.doctor-row.fail .ico { color: var(--danger); background: rgba(224,100,91,.13); }
+.doctor-row.skip .ico, .doctor-row.wait .ico { color: var(--muted); background: #232836; }
+.doctor-row .lbl { font-weight: 600; font-size: 13px; }
+.doctor-row .det { font-size: 12px; color: var(--text); word-break: break-word; }
+.doctor-row .fix { font-size: 12px; color: var(--muted); margin-top: 4px; }
+.doctor-row .fix b { color: var(--accent); font-weight: 600; }
+
+/* ---------- copy to environment ---------- */
+.copy-facts { margin: 0; padding-left: 18px; font-size: 12px; color: var(--muted); display: flex; flex-direction: column; gap: 4px; }
+.copy-facts b { color: var(--text); }
+optgroup { color: var(--muted); }

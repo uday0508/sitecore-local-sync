@@ -257,3 +257,32 @@ test('engine: a rejected refresh token becomes LOGIN_EXPIRED, a rejected client 
   const a = automationClientProvider({ clientId: 'x', clientSecret: 'y', fetchImpl: deny });
   await assert.rejects(a.getToken(true), (e) => e.code === 'CLIENT_REJECTED');
 });
+
+test('Check setup opens DevSync and runs the checks; the MCP server is offered to Copilot and copied for other tools', async () => {
+  const t = setup();
+  try {
+    await t.cmd('devsync.healthCheck');
+    const p = t.fake.shown.panels.at(-1);
+    p.fromPage({ kind: 'ready' });
+    await new Promise((r) => setTimeout(r, 20));
+    assert.ok(p.sent.some((m) => m.kind === 'push' && m.channel === 'ui:command' && m.payload.type === 'doctor'));
+
+    const provider = t.fake.vscode.lm.providers.get('devsync.mcp');
+    assert.ok(provider, 'registered for Copilot agent mode');
+    const [def] = await provider.provideMcpServerDefinitions();
+    assert.equal(def.label, 'DevSync for SitecoreAI');
+    assert.equal(def.command, process.execPath);
+    assert.equal(def.env.ELECTRON_RUN_AS_NODE, '1');
+    assert.match(def.args[0], /dist[\\/]mcp\.js$/);
+    assert.ok(fs.existsSync(def.args[0]), 'the bundled server ships in the package');
+    assert.match(fs.readFileSync(path.join(__dirname, '..', '.vscodeignore'), 'utf8'), /^!dist\/mcp\.js$/m, 'and is not excluded from the .vsix');
+    assert.equal(def.args[1], '--project');
+    assert.ok(fs.existsSync(path.join(def.args[2], 'sitecore.json')));
+
+    await t.cmd('devsync.copyMcpConfig');
+    const cfg = JSON.parse(t.fake.vscode.env.clipboard.text);
+    assert.equal(cfg.mcpServers.devsync.command, 'node');
+    assert.deepEqual(cfg.mcpServers.devsync.args.slice(1), ['--project', def.args[2]]);
+    assert.ok(manifest.contributes.mcpServerDefinitionProviders.some((x) => x.id === 'devsync.mcp'));
+  } finally { t.restore(); }
+});

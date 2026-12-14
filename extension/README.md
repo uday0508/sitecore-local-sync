@@ -4,7 +4,7 @@ Pull real content from a SitecoreAI cloud environment into your **local Docker C
 
 Open DevSync, tick a page in the content tree and run **Sync to local**. DevSync brings the page and its templates, base templates, renderings, datasources, media and parent folders, then pushes them into your local CM with the Sitecore CLI.
 
-It is read-only against the cloud and only ever pushes to a `localhost` CM.
+Syncs only ever push to a `localhost` CM. A cloud environment is only written to when you choose **Copy to environment** and confirm it by name.
 
 ## What you get
 
@@ -22,6 +22,9 @@ DevSync opens as a **full editor tab** with the same three-column screen as the 
 - **Conflict handling.** If a local item has the same path but a different ID, you choose: replace it (backed up first, then sent to the Recycle Bin) or keep it.
 - **Profiles.** Save a selection and rerun it. Profiles are shared with the desktop app.
 - **Pull latest for one file.** Right-click a serialized `.yml` item and choose **DevSync: Pull latest from cloud**.
+- **Check setup.** One click (or **DevSync: Check setup**) checks the Sitecore CLI and plugins, your login, Docker, the local CM's certificate and Authoring API, and the age of your local CM base image, each with a fix.
+- **Copy to another cloud environment.** Pick a cloud environment as the target to copy content (for example dev → QA) with Sitecore's Content Transfer API, with all its dependencies and parent folders. Nothing in the target is deleted. Needs the Organization Admin or Owner role, or an automation client.
+- **AI agents.** DevSync's MCP server is registered for Copilot agent mode automatically (VS Code 1.101+), so you can ask *"sync the Products page to my local CM"*. **DevSync: Copy MCP server settings** gives you the config for Cursor, Claude and other MCP clients. Agents can't write to cloud environments.
 - **Safe runs.** Inputs are locked while a run is going. Cancel stops it at any point, and closing the tab or VS Code cancels it.
 
 ## Requirements
@@ -61,7 +64,7 @@ A Sitecore Marketplace panel can send the open page to VS Code with one of these
 
 ## Security and privacy
 
-- DevSync blocks every write to cloud environments, and refuses any push target that isn't local.
+- The cloud Authoring API client is read-only. Syncs refuse any push target that isn't local. Copying to a cloud environment goes through Sitecore's Content Transfer API, only after you confirm the target by name, and never deletes.
 - Automation client secrets are kept in VS Code's Secret Storage, which is backed by your OS keychain.
 - Working files, backups, manifests and reports live in DevSync's data folder (**DevSync: Open data folder**), never in your repository.
 - The local CM's HTTPS certificate is always verified. DevSync trusts the OS certificate store, mkcert's root certificate, or the file you set, and never turns verification off.
@@ -70,7 +73,9 @@ A Sitecore Marketplace panel can send the open page to VS Code with one of these
 
 - **"Can't verify the HTTPS certificate of xmcloudcm.localhost"**: run `mkcert -install` (or your project's `init.ps1`), or set `devsync.localCaCertificate` to mkcert's `rootCA.pem`. Run `mkcert -CAROOT` to find it.
 - **"Your Sitecore login has expired"**: run `dotnet sitecore cloud login` in the project folder.
+- **Something doesn't work**: run **DevSync: Check setup** first. It names the problem and the fix.
 - **Nothing happens on sync**: open **DevSync: Show log** for the full CLI output.
+- **"refused the Content Transfer API"**: copying between cloud environments needs the Organization Admin or Owner role. Create an automation client for the environment in Deploy and enter it under *Target environment sign-in*.
 
 ## Source and feedback
 

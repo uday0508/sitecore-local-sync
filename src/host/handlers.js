@@ -16,6 +16,7 @@
  *   platform.preferredProject()            -> project root to open first (optional; VS Code: the workspace)
  *   platform.onLoginExpired(root, err)     -> offer to log in again (optional)
  *   platform.dotnet                        -> path to dotnet (optional)
+ *   platform.fetchCloud                    -> fetch() for cloud APIs (optional; default global fetch)
  */
 const fs = require('fs');
 const path = require('path');
@@ -25,6 +26,8 @@ const { createSourceClient, createLocalClient, planSync, executeSync } = require
 const { listProjects, listEnvironments, connectEnvironment } = require('../core/environments');
 const { projectDataDir, migrateLegacy, removeLegacy } = require('../core/paths');
 const { toHtml, toCsv, loadLastReport } = require('../core/report');
+const { runHealthCheck } = require('../core/doctor');
+const { executeCopy, isCloudTarget, looksLikeProduction } = require('../core/copy');
 
 const SETTINGS_ALLOWED = ['lastSource', 'lastTarget', 'authMode', 'lastProfile', 'autoConnect', 'layout'];
 // Pane sizes from the resizable separators: only known CSS variables with pixel values.
@@ -42,8 +45,10 @@ function createHost(platform, factories = {}) {
   const make = {
     source: factories.createSourceClient || createSourceClient,
     local: factories.createLocalClient || createLocalClient,
+    copy: factories.executeCopy || executeCopy,
+    doctor: factories.runHealthCheck || runHealthCheck,
   };
-  const session = { project: null, client: null, sourceName: null, abort: null, planned: null, plannedFor: null, running: null };
+  const session = { project: null, client: null, sourceName: null, sourceAuth: null, abort: null, planned: null, plannedFor: null, running: null };
   let pendingConflict = null;
 
   // While a preview or sync runs, nothing that changes its inputs is allowed (project, connection,
@@ -66,6 +71,12 @@ function createHost(platform, factories = {}) {
   const needProject = () => { if (!session.project) throw new Error('Open a project first.'); return session.project.root; };
   const credKey = (root, ep) => `${root}::${ep}`.toLowerCase();
   const localClientFor = (target) => make.local(session.project, target, { fetchImpl: platform.fetchLocal });
+  // For a cloud target ("Copy to environment") the target's read-only Authoring client plays the
+  // part of the local CM in planning: items it already has with the same ID are left out.
+  const targetClientFor = (target) => {
+    if (!isCloudTarget(session.project, target)) return localClientFor(target);
+    try { return make.source(session.project, target, { mode: 'cli' }); } catch { return null; }
+  };
   const cliLog = (line, kind) => platform.send('sync:event', { type: 'log', level: kind === 'err' ? 'warn' : kind === 'cmd' ? 'cmd' : 'info', message: line, at: new Date().toISOString() });
 
   function projectInfo() {
@@ -74,7 +85,7 @@ function createHost(platform, factories = {}) {
     return {
       legacy: legacy.found ? { path: legacy.path, bytes: legacy.bytes } : null,
       lastReport: loadLastReport(p.root),
-      root: p.root, endpoints: p.endpoints, hasUserJson: p.hasUserJson, hasToolManifest: p.hasToolManifest,
+      root: p.root, endpoints: p.endpoints.map((e) => (e.kind === 'cloud' ? { ...e, looksProd: looksLikeProduction(e.name, e.host) } : e)), hasUserJson: p.hasUserJson, hasToolManifest: p.hasToolManifest,
       profiles: listProfiles(p.root).map((pr) => ({ ...pr, lastSyncAt: getLastSync(p.root, pr.name) })),
     };
   }
@@ -126,6 +137,7 @@ function createHost(platform, factories = {}) {
         const sites = await client.listSites();
         session.client = client;
         session.sourceName = source;
+        session.sourceAuth = auth;
         if (auth.mode === 'automation' && remember) {
           await platform.secrets.set(credKey(session.project.root, source), JSON.stringify({ clientId: auth.clientId, clientSecret: auth.clientSecret }));
         }
@@ -157,7 +169,7 @@ function createHost(platform, factories = {}) {
     'sync:plan': async ({ profile, mode }) => {
       if (!session.client) throw new Error('Connect to a source environment first.');
       const send = (message) => platform.send('sync:event', { type: 'log', level: 'info', message, at: new Date().toISOString() });
-      const localClient = localClientFor(profile.target);
+      const localClient = targetClientFor(profile.target);
       session.planned = null;
       return exclusive('plan', [session.client, localClient], async (signal) => {
         const planned = await planSync(session.client, profile, { mode, projectRoot: session.project.root, log: send, localClient, signal });
@@ -173,9 +185,24 @@ function createHost(platform, factories = {}) {
       return true;
     },
 
-    'sync:run': async ({ profile, dryRun }) => {
+    'sync:run': async ({ profile, dryRun, confirm, targetAuth, remember }) => {
       notWhileRunning();
       if (!session.planned || session.plannedFor !== JSON.stringify(profile)) throw new Error('Settings changed since the preview. Click "Preview plan" again before syncing.');
+      if (isCloudTarget(session.project, profile.target)) {
+        // Writing to a cloud environment: only with the target named back as confirmation.
+        if (dryRun) throw new Error('Dry run is for local syncs. Use "Preview first" to see what would be copied.');
+        if (confirm !== profile.target) throw new Error(`Copying to "${profile.target}" needs your confirmation.`);
+        if (profile.source === profile.target) throw new Error('The source and target are the same environment.');
+        if (targetAuth && targetAuth.mode === 'automation' && remember) {
+          await platform.secrets.set(credKey(session.project.root, profile.target), JSON.stringify({ clientId: targetAuth.clientId, clientSecret: targetAuth.clientSecret }));
+        }
+        const planned = session.planned;
+        return exclusive('sync', [session.client], (signal) => make.copy(session.project, profile, planned, {
+          client: session.client, sourceAuth: session.sourceAuth, targetAuth, signal,
+          fetchImpl: platform.fetchCloud || fetch,
+          onEvent: (e) => platform.send('sync:event', e),
+        }).then((r) => ({ ...r, pulled: r.copied, copy: true })));
+      }
       const localClient = localClientFor(profile.target);
       return exclusive('sync', [session.client, localClient], (signal) => executeSync(session.project, profile, session.planned, {
         client: session.client,
@@ -198,6 +225,18 @@ function createHost(platform, factories = {}) {
     },
 
     'sync:cancel': async () => cancel(),
+
+    // "Check setup": read-only, so it may run next to a sync.
+    'doctor:run': async ({ source, target } = {}) => {
+      const root = needProject();
+      if (!session.running) session.project = loadProject(root); // pick up a fresh login or endpoint
+      const project = session.project;
+      const locals = project.endpoints.filter((e) => e.kind === 'local');
+      const tgt = (locals.find((e) => e.name === target) || locals[0] || {}).name;
+      let localClient = null;
+      try { localClient = tgt ? localClientFor(tgt) : null; } catch { localClient = null; }
+      return make.doctor({ project, source: source || session.sourceName, target: tgt, dotnet: platform.dotnet, fetchLocal: platform.fetchLocal || fetch, localClient });
+    },
     'shell:open': async () => { await platform.openPath(projectDataDir(needProject())); return true; },
     'report:save': async ({ report }) => {
       const stamp = String(report.at).slice(0, 16).replace(/[:T]/g, '-');

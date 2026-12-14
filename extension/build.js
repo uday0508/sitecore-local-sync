@@ -29,8 +29,18 @@ const options = {
   logLevel: 'info',
 };
 
+// The DevSync MCP server (../bin/devsync-mcp.js) as a second bundle, so VS Code can start it for
+// Copilot agent mode, and other AI tools can run it with Node from the installed extension.
+const mcpOptions = {
+  ...options,
+  entryPoints: [path.join(__dirname, '..', 'bin', 'devsync-mcp.js')],
+  outfile: 'dist/mcp.js',
+  external: [],
+  nodePaths: [path.join(__dirname, 'node_modules'), path.join(__dirname, '..', 'node_modules')],
+};
+
 (async () => {
   copyUi();
-  if (watch) { const ctx = await esbuild.context(options); await ctx.watch(); }
-  else await esbuild.build(options);
+  if (watch) { for (const o of [options, mcpOptions]) { const ctx = await esbuild.context(o); await ctx.watch(); } }
+  else await Promise.all([esbuild.build(options), esbuild.build(mcpOptions)]);
 })().catch((e) => { console.error(e); process.exit(1); });

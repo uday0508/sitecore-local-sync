@@ -1,5 +1,6 @@
 **
 !dist/extension.js
+!dist/mcp.js
 !dist/ui/**
 !media/**
 !package.json

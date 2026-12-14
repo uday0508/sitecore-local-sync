@@ -121,8 +121,12 @@ function createFake({ workspaceRoot, config = {} } = {}) {
         vscode._watchers.push(w); return w;
       },
     },
-    env: { openExternal: async () => true },
+    env: { openExternal: async () => true, clipboard: { text: '', async writeText(t) { this.text = t; } } },
+    // MCP server provider API (VS Code 1.101+).
+    lm: { providers: new Map(), registerMcpServerDefinitionProvider(id, p) { this.providers.set(id, p); return { dispose() {} }; } },
+    McpStdioServerDefinition: class { constructor(label, command, args, env, version) { Object.assign(this, { label, command, args, env, version }); } },
   };
+  vscode.workspace.onDidChangeConfiguration = () => ({ dispose() {} });
 
   return { vscode, commands, contexts, shown, answer, trees, answersLeft: () => answers.length };
 }

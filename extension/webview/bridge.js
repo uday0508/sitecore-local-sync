@@ -55,6 +55,7 @@
     openWorkspace: () => call('shell:open')({}),
     removeLegacy: call('project:removeLegacy'),
     saveReport: call('report:save'),
+    doctor: call('doctor:run'),
     resolveConflicts: call('sync:resolve'),
     onEvent: on('sync:event'),
     onConflicts: on('sync:conflicts'),

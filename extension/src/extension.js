@@ -102,6 +102,40 @@ function activate(context) {
   cmd('devsync.open', () => { panel.open(); });
   cmd('devsync.cancel', () => host.cancel());
   cmd('devsync.showLog', () => output.show(true));
+  cmd('devsync.healthCheck', () => { panel.open(); panel.command({ type: 'doctor' }); });
+
+  // The DevSync MCP server (dist/mcp.js) for AI agents. VS Code starts it for Copilot agent mode
+  // through the MCP provider API; other tools (Cursor, Claude, …) get a ready-made config.
+  const mcpScript = path.join(context.extensionPath, 'dist', 'mcp.js');
+  const mcpEnv = () => {
+    const env = {};
+    const ca = vscode.workspace.getConfiguration('devsync').get('localCaCertificate', '');
+    if (ca) env.DEVSYNC_LOCAL_CA = ca;
+    const dn = vscode.workspace.getConfiguration('devsync').get('dotnetPath', '');
+    if (dn) env.DEVSYNC_DOTNET = dn;
+    return env;
+  };
+  if (vscode.lm && typeof vscode.lm.registerMcpServerDefinitionProvider === 'function' && typeof vscode.McpStdioServerDefinition === 'function') {
+    const changed = new vscode.EventEmitter();
+    context.subscriptions.push(changed, vscode.lm.registerMcpServerDefinitionProvider('devsync.mcp', {
+      onDidChangeMcpServerDefinitions: changed.event,
+      provideMcpServerDefinitions: async () => {
+        const root = await findWorkspaceProject();
+        if (!root) return [];
+        // VS Code's own runtime runs the server as plain Node, so no separate Node install is needed.
+        return [new vscode.McpStdioServerDefinition('DevSync for SitecoreAI', process.execPath, [mcpScript, '--project', root], { ELECTRON_RUN_AS_NODE: '1', ...mcpEnv() }, require('../package.json').version)];
+      },
+    }));
+    context.subscriptions.push(vscode.workspace.onDidChangeConfiguration((e) => { if (e.affectsConfiguration('devsync')) changed.fire(); }));
+  }
+  cmd('devsync.copyMcpConfig', async () => {
+    const root = (host.session.project && host.session.project.root) || (await findWorkspaceProject());
+    if (!root) throw new Error('Open your SitecoreAI solution (the folder with sitecore.json) first.');
+    const config = { mcpServers: { devsync: { command: 'node', args: [mcpScript, '--project', root], env: mcpEnv() } } };
+    if (!Object.keys(config.mcpServers.devsync.env).length) delete config.mcpServers.devsync.env;
+    await vscode.env.clipboard.writeText(JSON.stringify(config, null, 2));
+    vscode.window.showInformationMessage('DevSync: MCP server settings copied. Paste them into your AI tool\'s MCP configuration (for example .cursor/mcp.json or Claude Desktop\'s config). Needs Node.js 18 or later. In VS Code, Copilot agent mode finds DevSync automatically.');
+  });
 
   // Right-click a serialized item (.yml) -> pull its latest version from the cloud.
   cmd('devsync.pullItem', async (uri) => {

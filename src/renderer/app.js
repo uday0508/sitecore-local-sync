@@ -71,9 +71,9 @@ function applyProject(info) {
   const cloud = info.endpoints.filter((e) => e.kind === 'cloud');
   const local = info.endpoints.filter((e) => e.kind === 'local');
   fillSelect($('source'), cloud.map((e) => [e.name, `${e.name}  ·  ${short(e.host)}`]), 'No cloud environment yet');
-  fillSelect($('target'), local.map((e) => [e.name, `${e.name}  ·  ${short(e.host)}`]), 'No local CM endpoint');
+  fillTargets(local, cloud);
   if (state.settings.lastSource && cloud.some((e) => e.name === state.settings.lastSource)) $('source').value = state.settings.lastSource;
-  if (state.settings.lastTarget && local.some((e) => e.name === state.settings.lastTarget)) $('target').value = state.settings.lastTarget;
+  if (state.settings.lastTarget && [...local, ...cloud].some((e) => e.name === state.settings.lastTarget)) $('target').value = state.settings.lastTarget;
   $('noCloud').classList.toggle('hidden', cloud.length > 0);
   $('addEnv').classList.toggle('hidden', cloud.length > 0);
   $('connectBtn').disabled = cloud.length === 0;
@@ -81,10 +81,61 @@ function applyProject(info) {
 
   renderProfiles();
   renderConn();
+  renderMode();
   renderReport(info.lastReport || null);
   offerLegacyCleanup(info);
   $('tree').replaceChildren(el('div', { class: 'empty' }, 'Connect to browse your content.'));
   $('sites').replaceChildren();
+}
+
+// "To": local CMs first; other cloud environments under "Copy to cloud environment".
+function fillTargets(local, cloud) {
+  const sel = $('target');
+  const opts = local.map((e) => el('option', { value: e.name }, `${e.name}  ·  ${short(e.host)}`));
+  if (!local.length) opts.push(el('option', { value: '' }, 'No local CM endpoint'));
+  if (cloud.length) {
+    opts.push(el('optgroup', { label: 'Copy to cloud environment' },
+      ...cloud.map((e) => el('option', { value: e.name, 'data-cloud': '1', 'data-prod': e.looksProd ? '1' : false }, `${e.name}  ·  ${short(e.host)}`))));
+  }
+  sel.replaceChildren(...opts);
+}
+const targetOption = () => $('target').selectedOptions[0] || null;
+const isCopy = () => !!(targetOption() && targetOption().dataset.cloud);
+
+/** Switch the middle pane between "Sync to local" and "Copy to <environment>". */
+function renderMode() {
+  const copy = isCopy();
+  const tgt = $('target').value;
+  $('syncTitle').textContent = copy ? 'Copy to environment' : 'Sync to local';
+  $('syncBtn').textContent = copy ? `Copy to ${tgt}` : 'Sync to local';
+  $('syncBtn').title = copy
+    ? `Copies the selected items and everything they need into ${tgt} with Sitecore's Content Transfer API. Items with the same ID are updated; nothing in ${tgt} is deleted.`
+    : 'Brings everything the selected items need: templates, renderings, datasources, media and parent folders. Nothing on your machine is deleted without asking.';
+  $('autoNote').textContent = copy
+    ? `Copies these items and everything they need (templates, renderings, datasources, media, parent folders) into ${tgt}. Items ${tgt} already has with the same ID are updated; nothing there is deleted.`
+    : 'Brings everything these items need: templates, renderings, datasources, media and parent folders. Nothing on your machine is deleted without asking.';
+  $('maskSwitch').classList.toggle('hidden', copy);
+  $('dryRunBtn').classList.toggle('hidden', copy);
+  $('dryRunSep').classList.toggle('hidden', copy);
+  $('copyNote').classList.toggle('hidden', !copy);
+  $('targetAuth').classList.toggle('hidden', !copy);
+  const labels = copy ? { pull: 'Export', check: 'Upload', push: 'Import' } : { pull: 'Pull', check: 'Check', push: 'Push' };
+  for (const [id, text] of Object.entries(labels)) {
+    const li = $('steps').querySelector(`[data-step=${id}]`);
+    if (li && li.firstChild) li.firstChild.textContent = text;
+  }
+  const mask = $('steps').querySelector('[data-step=mask]');
+  if (mask) mask.classList.toggle('hidden', copy);
+  if (copy) loadTargetCreds();
+}
+
+async function loadTargetCreds() {
+  if (!state.project || !$('target').value) return;
+  try {
+    const c = await call(api.getCreds, { endpoint: $('target').value });
+    $('tgtClientId').value = c ? c.clientId : '';
+    $('tgtClientSecret').value = c ? c.clientSecret : '';
+  } catch { /* nothing remembered */ }
 }
 
 function fillSelect(sel, options, emptyText) {
@@ -95,7 +146,7 @@ function renderConn(status) {
   const dot = $('connDot');
   const src = $('source').value, tgt = $('target').value;
   dot.className = `dot ${status === 'busy' ? 'busy' : status === 'err' ? 'err' : state.connected ? 'ok' : ''}`;
-  $('connText').textContent = src && tgt ? `${src} → ${tgt}` : 'Set up connection';
+  $('connText').textContent = src && tgt ? `${src} → ${tgt}${isCopy() ? ' (cloud)' : ''}` : 'Set up connection';
 }
 
 function openConnectionIfNeeded() {
@@ -305,7 +356,7 @@ function currentProfile() {
     pushMode: 'safe',
     includeAncestors: true,
     onConflict: 'ask',
-    mask: { enabled: $('maskOn').checked },
+    mask: { enabled: !isCopy() && $('maskOn').checked },
   };
 }
 
@@ -319,6 +370,7 @@ function applyProfile(p) {
   renderSelection();
   syncTreeChecks();
   renderConn();
+  renderMode();
 }
 
 function renderLastSync(p) {
@@ -379,6 +431,7 @@ function checkReady() {
   if (!state.connected) { $('connDialog').showModal(); return false; }
   if (!state.selections.size) { toast('Tick at least one item in the tree.', 'err'); return false; }
   if (!$('target').value) { toast('No local CM endpoint. Run "dotnet sitecore connect … -n local".', 'err'); $('connDialog').showModal(); return false; }
+  if (isCopy() && $('target').value === $('source').value) { toast('The source and target are the same environment.', 'err'); $('connDialog').showModal(); return false; }
   return true;
 }
 
@@ -405,19 +458,31 @@ async function sync(dryRun = false) {
   if (!checkReady()) return;
   const profile = currentProfile();
   if (profile.pushMode === 'mirror' && !dryRun && !window.confirm('Mirror mode deletes local items under your selected trees that do not exist in the cloud. Continue?')) return;
+  const copy = isCopy();
   setBusy(true); resetSteps(); showTab('log');
   $('summary').replaceChildren(el('span', { class: 'hint' }, 'Working…'));
   try {
     await makePlan();
-    const r = await call(api.run, { profile, dryRun });
+    let extra = {};
+    if (copy) {
+      // Writing to a cloud environment: confirm with the plan in front of the user.
+      setBusy(false);
+      const ok = await confirmCopy(profile, state.planned);
+      setBusy(true);
+      if (!ok) { step('pull', 'skipped', 'not confirmed'); $('summary').replaceChildren(el('span', { class: 'hint' }, 'Copy not started.')); return; }
+      const id = $('tgtClientId').value.trim(), secret = $('tgtClientSecret').value.trim();
+      extra = { confirm: profile.target, targetAuth: id && secret ? { mode: 'automation', clientId: id, clientSecret: secret } : { mode: 'cli' }, remember: !!(id && secret) };
+    }
+    const r = await call(api.run, { profile, dryRun, ...extra });
     const needs = ((r.report && r.report.issues) || []).filter((i) => i.severity !== 'info');
     const notes = needs.length
       ? [el('div', { class: 'attention' }, `${needs.length} item(s) need attention. `, el('button', { class: 'link', onclick: () => showTab('report') }, 'Open the report'))]
       : [];
     $('summary').replaceChildren(
-      el('div', { class: 'big-note ok' }, dryRun ? `Dry run done: ${r.pulled} item files pulled. Nothing changed locally.` : `Done: ${r.pulled} item files synced to ${profile.target}.`),
+      el('div', { class: 'big-note ok' }, copy ? `Done: ${r.pulled} item(s) copied to ${profile.target}.` : dryRun ? `Dry run done: ${r.pulled} item files pulled. Nothing changed locally.` : `Done: ${r.pulled} item files synced to ${profile.target}.`),
       ...summaryTags(state.planned), ...notes);
-    toast(dryRun ? 'Dry run finished.' : needs.length ? `Sync finished. ${needs.length} item(s) need attention.` : 'Sync finished.', needs.length ? '' : 'ok');
+    const noun = copy ? 'Copy' : 'Sync';
+    toast(dryRun ? 'Dry run finished.' : needs.length ? `${noun} finished. ${needs.length} item(s) need attention.` : `${noun} finished.`, needs.length ? '' : 'ok');
     if (needs.length) showTab('report');
     state.project = await call(api.reloadProject);
     renderProfiles();
@@ -425,6 +490,58 @@ async function sync(dryRun = false) {
     state.planned = null; // force a fresh plan next time
   } catch (e) { fail(e); }
   finally { setBusy(false); }
+}
+
+function confirmCopy(profile, planned) {
+  return new Promise((resolve) => {
+    const d = $('copyDialog');
+    const tgt = profile.target;
+    const prod = !!(targetOption() && targetOption().dataset.prod);
+    const s = planned.plan.summary || {};
+    $('copyTitle').textContent = `Copy to ${tgt}?`;
+    $('copyIntro').textContent = `DevSync will copy from ${profile.source} into the cloud environment ${tgt} with Sitecore's Content Transfer API.`;
+    $('copyFacts').replaceChildren(
+      el('li', {}, el('b', {}, `${planned.plan.includes.length} tree(s)`), ` to copy: ${s.selection || s.changed || 0} selected, ${(s.content || 0) + (s.media || 0)} datasource(s) and media, ${(s.template || 0) + (s.layout || 0)} template(s) and rendering(s), ${s.ancestor || 0} parent folder(s).`),
+      el('li', {}, 'Items ', el('b', {}, tgt), ' already has with the same ID are ', el('b', {}, 'updated'), '. Templates, renderings and parent folders are only created when missing.'),
+      el('li', {}, 'Nothing in ', el('b', {}, tgt), ' is deleted.'),
+      planned.alreadyLocal ? el('li', {}, `${planned.alreadyLocal} template(s), rendering(s) and folder(s) already exist in ${tgt}, so they are left out.`) : '');
+    $('copyProd').classList.toggle('hidden', !prod);
+    $('copyTypeLabel').classList.toggle('hidden', !prod);
+    $('copyTypeInput').value = '';
+    $('copyGo').textContent = `Copy to ${tgt}`;
+    $('copyGo').disabled = prod;
+    const onType = () => { $('copyGo').disabled = prod && $('copyTypeInput').value.trim() !== tgt; };
+    $('copyTypeInput').addEventListener('input', onType);
+    d.returnValue = '';
+    d.addEventListener('close', () => { $('copyTypeInput').removeEventListener('input', onType); resolve(d.returnValue === 'copy'); }, { once: true });
+    d.showModal();
+    if (prod) $('copyTypeInput').focus();
+  });
+}
+
+// ---------- check setup ----------
+const DOCTOR_LABELS = [['project', 'Project'], ['cli', 'Sitecore CLI'], ['plugins', 'CLI plugins'], ['login', 'Cloud login'], ['docker', 'Docker'], ['local-cm', 'Local CM'], ['base-image', 'CM base image']];
+async function openDoctor() {
+  if (!state.project) { toast('Open your project first.', 'err'); return; }
+  const d = $('doctorDialog');
+  if (!d.open) { if ($('connDialog').open) $('connDialog').close(); d.showModal(); }
+  const ICON = { ok: '✓', warn: '!', fail: '✕', skip: '–', wait: '…' };
+  const row = (c) => el('div', { class: `doctor-row ${c.status}` },
+    el('span', { class: 'ico' }, ICON[c.status] || '?'),
+    el('span', { class: 'lbl' }, c.label),
+    el('div', {}, el('div', { class: 'det' }, c.detail || ''), c.fix && c.status !== 'ok' ? el('div', { class: 'fix' }, el('b', {}, 'Fix: '), c.fix) : ''));
+  $('doctorList').replaceChildren(...DOCTOR_LABELS.map(([id, label]) => row({ id, label, status: 'wait', detail: 'Checking…' })));
+  $('doctorSummary').className = 'status'; $('doctorSummary').textContent = 'Checking…';
+  $('doctorAgain').disabled = true;
+  try {
+    const r = await call(api.doctor, { source: $('source').value, target: isCopy() ? '' : $('target').value });
+    $('doctorList').replaceChildren(...r.checks.map(row));
+    const { ok, warn, fail: bad } = r.summary;
+    $('doctorSummary').className = `status ${bad ? 'err' : warn ? '' : 'ok'}`;
+    $('doctorSummary').textContent = bad ? `${bad} problem(s) to fix · ${ok} ok` : warn ? `Ready, with ${warn} warning(s)` : 'Everything looks good.';
+  } catch (e) {
+    $('doctorSummary').className = 'status err'; $('doctorSummary').textContent = e.message;
+  } finally { $('doctorAgain').disabled = false; }
 }
 
 function fail(e) {
@@ -438,8 +555,8 @@ function fail(e) {
     return;
   }
   const msg = friendlyError(e.message);
-  $('summary').replaceChildren(el('div', { class: 'big-note err' }, 'Sync stopped'), el('span', { class: 'hint' }, msg),
-    el('div', { class: 'attention' }, el('button', { class: 'link', onclick: () => showTab('report') }, 'Open the report')));
+  $('summary').replaceChildren(el('div', { class: 'big-note err' }, isCopy() ? 'Copy stopped' : 'Sync stopped'), el('span', { class: 'hint' }, msg),
+    el('div', { class: 'attention' }, el('button', { class: 'link', onclick: () => showTab('report') }, 'Open the report'), ' · ', el('button', { class: 'link', onclick: openDoctor }, 'Check setup')));
   toast(msg, 'err');
   logLine({ level: 'err', message: e.message, at: new Date().toISOString() });
 }
@@ -464,7 +581,7 @@ function renderPlan(p) {
       ? `${p.changed.length} changed item(s) since ${fmtDate(p.since)}${p.changedByLanguage && Object.keys(p.changedByLanguage).length ? `: ${Object.entries(p.changedByLanguage).map(([l, n]) => `${l} ${n}`).join(' · ')}` : ''}`
       : `${inc.length} includes ready`),
     ...summaryTags(p),
-    p.alreadyLocal ? el('span', { class: 'tag ancestor', title: 'Sitecore defaults and your serialized items that already exist locally with the same ID' }, `${p.alreadyLocal} already on your machine`) : '',
+    p.alreadyLocal ? el('span', { class: 'tag ancestor', title: 'Sitecore defaults and your serialized items that already exist locally with the same ID' }, isCopy() ? `${p.alreadyLocal} already in ${$('target').value}` : `${p.alreadyLocal} already on your machine`) : '',
     p.deletions && p.deletions.deleted.length ? el('span', { class: 'tag layout', title: p.deletions.deleted.map((d) => d.path).join('\n') }, `${p.deletions.deleted.length} deleted in cloud → Recycle Bin`) : '');
   const rows = inc.map((i) => el('tr', {},
     el('td', {}, el('span', { class: `tag ${i.kind}` }, label(i.kind, 1))),
@@ -496,7 +613,7 @@ function setBusy(b) {
   for (const id of LOCK_INERT) { const x = $(id); if (x) x.inert = b; }
   for (const id of LOCK_DISABLE) { const x = $(id); if (x) x.disabled = b; }
   if (b && $('connDialog').open) $('connDialog').close();
-  $('syncBtn').textContent = b ? 'Working…' : 'Sync to local';
+  $('syncBtn').textContent = b ? 'Working…' : (isCopy() ? `Copy to ${$('target').value}` : 'Sync to local');
   const c = $('cancelBtn');
   c.classList.toggle('hidden', !b);
   c.disabled = false;
@@ -511,7 +628,11 @@ async function cancelRun() {
   try { await api.cancel(); } catch { /* the run ends either way */ }
 }
 
-function resetSteps() { for (const li of $('steps').children) { li.className = ''; li.querySelector('small')?.remove(); } }
+function resetSteps() {
+  for (const li of $('steps').children) { li.className = ''; li.querySelector('small')?.remove(); }
+  const mask = $('steps').querySelector('[data-step=mask]');
+  if (mask) mask.classList.toggle('hidden', isCopy()); // copy mode has no Mask step
+}
 function step(id, status, detail) {
   const li = $('steps').querySelector(`[data-step=${id}]`);
   if (!li) return;
@@ -545,7 +666,7 @@ function showTab(name) {
 
 // ---------- report ----------
 const TYPE_LABEL = {
-  orphan: 'Skipped: orphaned item', 'cloud-duplicate': 'Skipped: duplicate name in cloud', 'media-skipped': 'Media not synced', 'broken-clone': 'Clone source missing', 'clone-unlinked': 'Clone not linked', 'invalid-file': 'Skipped: invalid file',
+  orphan: 'Skipped: orphaned item', 'cloud-duplicate': 'Skipped: duplicate name in cloud', 'media-skipped': 'Media not synced', 'broken-clone': 'Clone source missing', 'clone-unlinked': 'Clone not linked', 'invalid-file': 'Skipped: invalid file', 'copy-validation': 'Check in target', 'copy-partial': 'Not all items copied',
   'conflict-replaced': 'Replaced local item', 'conflict-kept': 'Kept local item', 'conflict-pending': 'Conflict (dry run)',
   'deleted-in-cloud': 'Removed: deleted in cloud', 'deleted-in-cloud-pending': 'Deleted in cloud (dry run)', 'deleted-in-cloud-manual': 'Deleted in cloud: remove manually',
   'language-added': 'Added language', 'language-check': 'Check language',
@@ -563,7 +684,9 @@ function renderReport(rep) {
   box.replaceChildren(
     el('div', { class: 'report-head' },
       el('span', { class: `badge ${status[0]}` }, status[1]),
-      el('span', { class: 'hint grow' }, `${fmtDate(rep.at)} · ${rep.source} → ${rep.target}${rep.dryRun ? ' · dry run' : ''} · ${c.pulledFiles || 0} pulled · ${c.alreadyLocal || 0} already on machine · ${c.skippedItems || 0} skipped · ${c.deletedInCloud || 0} deleted in cloud`),
+      el('span', { class: 'hint grow' }, rep.kind === 'copy'
+        ? `${fmtDate(rep.at)} · ${rep.source} → ${rep.target} (cloud) · ${c.exported || 0} exported · ${c.imported || 0} imported · ${c.alreadyInTarget || 0} already in target · ${c.skippedItems || 0} not copied`
+        : `${fmtDate(rep.at)} · ${rep.source} → ${rep.target}${rep.dryRun ? ' · dry run' : ''} · ${c.pulledFiles || 0} pulled · ${c.alreadyLocal || 0} already on machine · ${c.skippedItems || 0} skipped · ${c.deletedInCloud || 0} deleted in cloud`),
       el('button', { class: 'btn small', onclick: saveReport }, 'Save report…')),
     rep.issues.length
       ? el('table', { class: 'plan report' },
@@ -573,7 +696,7 @@ function renderReport(rep) {
           el('td', { class: 'path' }, i.path || '—', i.id ? el('div', { class: 'ops' }, `ID ${i.id}`) : '', i.templateId ? el('div', { class: 'ops' }, `template ${i.templateId}`) : ''),
           el('td', {}, i.detail),
           el('td', { class: 'fix' }, i.fix || '')))))
-      : el('div', { class: 'empty small' }, 'Nothing needed attention. Everything selected was synced.'));
+      : el('div', { class: 'empty small' }, rep.kind === 'copy' ? 'Nothing needed attention. Everything selected was copied.' : 'Nothing needed attention. Everything selected was synced.'));
 }
 async function saveReport() {
   if (!lastReport) return;
@@ -615,7 +738,10 @@ function wire() {
   $('connPill').addEventListener('click', () => $('connDialog').showModal());
   $('authMode').addEventListener('click', (e) => { const m = e.target.dataset && e.target.dataset.mode; if (m) setAuthMode(m); });
   $('source').addEventListener('change', () => { state.connected = false; renderConn(); setStatus(''); loadRememberedCreds(); });
-  $('target').addEventListener('change', () => { saveSettings({ lastTarget: $('target').value }); renderConn(); });
+  $('target').addEventListener('change', () => { saveSettings({ lastTarget: $('target').value }); state.planned = null; renderConn(); renderMode(); });
+  $('doctorBtn').addEventListener('click', openDoctor);
+  $('doctorLink').addEventListener('click', openDoctor);
+  $('doctorAgain').addEventListener('click', openDoctor);
   $('connectBtn').addEventListener('click', () => connect());
   $('toggleAddEnv').addEventListener('click', () => $('addEnv').classList.toggle('hidden'));
   $('loadProjects').addEventListener('click', loadCloudProjects);
@@ -648,6 +774,7 @@ async function externalCommand(cmd) {
     if (state.project && !state.busy && !state.connected && $('source').value) await connect({ silent: true });
     return;
   }
+  if (cmd.type === 'doctor') { await openDoctor(); return; }
   if (cmd.type !== 'sync') return;
   if (state.busy) { toast('A sync is running. Try again when it finishes.', 'err'); return; }
   if (!state.project) { toast('Open your project first.', 'err'); return; }

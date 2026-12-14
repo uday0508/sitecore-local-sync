@@ -1,11 +1,12 @@
 {
   "name": "devsync",
   "productName": "DevSync for SitecoreAI",
-  "version": "0.1.1",
+  "version": "0.20.0",
   "description": "Pull content from a SitecoreAI cloud environment into your local Docker CM: pick items, follow dependencies, sync deltas, mask PII.",
   "main": "src/main/main.js",
   "bin": {
-    "devsync": "bin/devsync.js"
+    "devsync": "bin/devsync.js",
+    "devsync-mcp": "bin/devsync-mcp.js"
   },
   "scripts": {
     "start": "electron .",
@@ -23,7 +24,9 @@
     "files": [
       "src/**/*",
       "bin/**/*",
-      "package.json"
+      "package.json",
+      "!src/mcp/**",
+      "!bin/devsync-mcp.js"
     ],
     "win": {
       "target": [
@@ -39,6 +42,8 @@
   },
   "devDependencies": {
     "electron": "^45.3.2",
-    "electron-builder": "^26.18.0"
+    "electron-builder": "^26.18.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.6.7"
   }
 }
