@@ -188,6 +188,9 @@ The local CM's development certificate is trusted from the OS certificate store 
 
 ## Troubleshooting
 
+- **"Connected · 0 site(s)"**: your Sitecore CLI login belongs to one organization (picked in the browser when you are a member of several). An environment of another organization still connects, but shows no content. DevSync explains this in the connection dialog and offers **Log in to the right organization**, which runs the CLI logout and login so you can pick the organization. **Load my projects** shows which organization your login is for.
+- **Newer Sitecore CLI without "cloud"** (`dotnet sitecore login` instead of `dotnet sitecore cloud login`): both forms are supported. DevSync detects which one your project's CLI understands and uses it everywhere; **Check setup** shows which.
+
 | Symptom | Cause / fix |
 |---|---|
 | Source shows only `xmCloud · xmclouddeploy-api…` or *"No cloud environment connected"* | `xmCloud` is the CLI **login** endpoint (Deploy API), not a CM. Use **+ Add cloud environment**, or run `dotnet sitecore cloud environment connect -id <envId>`, then reopen the project. |

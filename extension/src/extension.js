@@ -19,6 +19,9 @@ function activate(context) {
   const { readItemHeader } = require('./yamlItem');
   const { parseSyncLink, hostOf } = require('./deepLink');
   const { loadProject } = require('../../src/core/project');
+  const { detectCloudForm } = require('../../src/core/environments');
+  const { loginCommand, logoutCommand } = require('../../src/core/cliForm');
+  const dotnetPath = () => vscode.workspace.getConfiguration('devsync').get('dotnetPath', '');
 
   const log = (m, level = 'info') => {
     const fn = { warn: 'warn', error: 'error' }[level] || 'info';
@@ -53,6 +56,7 @@ function activate(context) {
     revealFile: (p) => vscode.window.showInformationMessage(`DevSync: report saved to ${p}`),
     preferredProject: findWorkspaceProject,
     onLoginExpired: (root) => offerLogin(root),
+    startLogin: (root) => runLoginTerminal(root, true),
     get dotnet() { return vscode.workspace.getConfiguration('devsync').get('dotnetPath', '') || undefined; },
   }, context.devsyncFactories || {}); // tests inject fake Sitecore clients here
 
@@ -69,17 +73,24 @@ function activate(context) {
   const launcher = vscode.window.createTreeView('devsync.home', { treeDataProvider: { getChildren: () => [], getTreeItem: (x) => x } });
   launcher.onDidChangeVisibility((e) => { if (e.visible) panel.open(); });
 
+  // A terminal running the Sitecore CLI login in the form this CLI understands ("cloud login" or
+  // just "login" on newer releases). relogin: log out first, so the browser asks for the organization.
+  async function runLoginTerminal(root, relogin) {
+    await detectCloudForm(root, { dotnet: dotnetPath() || undefined }).catch(() => null);
+    const t = vscode.window.terminals.find((x) => x.name === 'DevSync: Sitecore login') || vscode.window.createTerminal({ name: 'DevSync: Sitecore login', cwd: root });
+    t.show();
+    if (relogin) t.sendText(logoutCommand(root));
+    t.sendText(loginCommand(root));
+    return true;
+  }
+
   let loginOffered = false;
   async function offerLogin(root) {
     if (loginOffered) return; // one prompt per login problem
     loginOffered = true;
     try {
       const a = await vscode.window.showErrorMessage('DevSync: your Sitecore CLI login has expired. Log in again, and DevSync reconnects automatically.', 'Log in', 'Show log');
-      if (a === 'Log in') {
-        const t = vscode.window.terminals.find((x) => x.name === 'DevSync: Sitecore login') || vscode.window.createTerminal({ name: 'DevSync: Sitecore login', cwd: root });
-        t.show();
-        t.sendText('dotnet sitecore cloud login');
-      }
+      if (a === 'Log in') await runLoginTerminal(root, false);
       if (a === 'Show log') output.show(true);
     } finally { const t = setTimeout(() => { loginOffered = false; }, 30000); if (t.unref) t.unref(); }
   }

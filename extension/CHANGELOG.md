@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.1
+
+- **Newer Sitecore CLI without the "cloud" keyword** (`dotnet sitecore login`, `dotnet sitecore project list`): supported alongside the "cloud" form. DevSync finds out which one your project's CLI understands, uses it for every command, and shows the matching login command everywhere (messages, the Log in terminal, Check setup).
+- **"Connected · 0 site(s)" is explained**: when your CLI login is for a different organization than the environment's (it connects, but sees no content), DevSync says so, names the organization you are logged in to, and offers **Log in to the right organization** (logout, then login, so the browser asks for the organization). It reconnects by itself after the login.
+- **Load my projects** shows which organization the list comes from, and warns when the selected environment isn't in it.
+- **Check setup** shows the organization of your login, flags an environment from another organization, and says which CLI command form is in use.
+
 ## 0.3.0
 
 - **Check setup**: checks the Sitecore CLI and plugins, the cloud login, Docker and the CM container, the local CM (certificate and Authoring API) and the age of the local CM base image, each with a fix. In the top bar, the connection dialog, after a failed sync, and as **DevSync: Check setup**.

@@ -1,5 +1,7 @@
 'use strict';
 
+const { loginCommand } = require('./cliForm');
+
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
@@ -125,7 +127,7 @@ function runCliOnce(args, { cwd, dotnet = process.env.DEVSYNC_DOTNET || 'dotnet'
     let lastOutput = Date.now();
     const watch = setInterval(() => {
       if (Date.now() - lastOutput < idleMs) return;
-      const err = new Error(`"${args.slice(0, 3).join(' ')}" printed nothing for ${Math.round(idleMs / 60000)} minute(s) and was stopped. Check that the local CM and the cloud environment are reachable, and that your Sitecore CLI login is still valid (dotnet sitecore cloud login).`);
+      const err = new Error(`"${args.slice(0, 3).join(' ')}" printed nothing for ${Math.round(idleMs / 60000)} minute(s) and was stopped. Check that the local CM and the cloud environment are reachable, and that your Sitecore CLI login is still valid (${loginCommand(cwd)}).`);
       err.idle = true;
       stop = err;
       killTree(child);

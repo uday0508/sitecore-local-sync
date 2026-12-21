@@ -1,5 +1,7 @@
 'use strict';
 
+const { loginCommand } = require('./cliForm');
+
 const fs = require('fs');
 const path = require('path');
 const { AuthoringClient } = require('./graphql');
@@ -57,7 +59,7 @@ function createLocalClient(project, targetName, { fetchImpl = fetch, log } = {})
           signal: AbortSignal.timeout(30000),
         });
         const json = await res.json().catch(() => ({}));
-        if (!res.ok || !json.access_token) throw new Error('Your Sitecore login has expired. Run "dotnet sitecore cloud login" in the project folder.');
+        if (!res.ok || !json.access_token) throw new Error(`Your Sitecore login has expired. Run "${loginCommand()}" in the project folder.`);
         const uj = readJson(project.userJsonPath);
         const holder = fresh.tokenSource && Object.keys(uj.endpoints || {}).find((k) => k.toLowerCase() === fresh.tokenSource.toLowerCase());
         if (holder) {
@@ -68,7 +70,7 @@ function createLocalClient(project, targetName, { fetchImpl = fetch, log } = {})
         return json.access_token;
       }
       if (fresh.accessToken) return fresh.accessToken;
-      throw new Error('No Sitecore login found for the local CM. Run "dotnet sitecore cloud login".');
+      throw new Error(`No Sitecore login found for the local CM. Run "${loginCommand()}".`);
     },
   };
   return new AuthoringClient({ host: ep.host, tokenProvider, fetchImpl, log, allowWrite: true });

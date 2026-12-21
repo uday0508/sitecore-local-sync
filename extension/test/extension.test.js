@@ -286,3 +286,20 @@ test('Check setup opens DevSync and runs the checks; the MCP server is offered t
     assert.ok(manifest.contributes.mcpServerDefinitionProviders.some((x) => x.id === 'devsync.mcp'));
   } finally { t.restore(); }
 });
+
+test('"Log in to the right organization" runs logout then login in the terminal', async () => {
+  const t = setup();
+  try {
+    await t.cmd('devsync.open');
+    t.fake.shown.panels.at(-1).fromPage({ kind: 'ready' });
+    await t.request('project:last');
+    const r = await t.request('login:start');
+    assert.equal(r.ok, true);
+    assert.equal(r.data.opened, true);
+    const term = t.fake.shown.terminals.at(-1);
+    assert.equal(term.cwd, t.root);
+    assert.equal(term.sent.length, 2);
+    assert.match(term.sent[0], /^dotnet sitecore (cloud )?logout$/);
+    assert.match(term.sent[1], /^dotnet sitecore (cloud )?login$/);
+  } finally { t.restore(); }
+});

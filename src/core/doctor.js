@@ -1,5 +1,8 @@
 'use strict';
 
+const { loginCommand, logoutCommand, rememberForm } = require('./cliForm');
+const { tokenOrg, orgMismatch, hostOrgKey } = require('./orgs');
+
 /*
  * "Check setup": everything a sync depends on, checked in one go, each with a plain fix.
  *
@@ -56,11 +59,11 @@ function checkProject(project) {
   return result('project', 'Project', missing.includes('.sitecore/user.json') ? 'fail' : 'warn',
     `Missing ${missing.join(' and ')}.`,
     missing.includes('.sitecore/user.json')
-      ? 'In the project folder run "dotnet sitecore cloud login", then connect an environment.'
+      ? `In the project folder run "${loginCommand(project.root)}", then connect an environment.`
       : 'Run "dotnet tool restore" in the project folder.');
 }
 
-async function checkCli(cli) {
+async function checkCli(cli, root) {
   let out;
   try { out = await cli(['sitecore', '--version']); } catch (e) {
     return [result('cli', 'Sitecore CLI', 'fail', `The Sitecore CLI didn't run (${firstLine(e.output || e.message)}).`, 'Run "dotnet tool restore" in the project folder. Install the .NET SDK if "dotnet" itself is missing.'),
@@ -68,14 +71,20 @@ async function checkCli(cli) {
   }
   const version = (/(\d+\.\d+\.\d+)/.exec(out) || [])[1] || 'unknown';
   const major = parseInt(version, 10);
+  // Newer CLI releases dropped the "cloud" keyword (dotnet sitecore login). Find out which this is.
+  let form = '';
+  try { await cli(['sitecore', 'cloud', '--help']); form = 'cloud'; rememberForm(root, 'cloud'); } catch (e) {
+    if (/Unrecognized command or argument|is not a (valid|recognized) command|Unknown command/i.test(`${e.output || ''} ${e.message}`)) { form = 'plain'; rememberForm(root, 'plain'); }
+  }
+  const formNote = form === 'plain' ? ' · commands without "cloud" (dotnet sitecore login)' : form === 'cloud' ? ' · "cloud" commands (dotnet sitecore cloud login)' : '';
   const cliCheck = major && major < 6
-    ? result('cli', 'Sitecore CLI', 'warn', `Version ${version}. SitecoreAI tooling expects version 6 or later.`, 'Run "dotnet tool update sitecore.cli", then "dotnet sitecore plugin init --overwrite".')
-    : result('cli', 'Sitecore CLI', 'ok', `Version ${version}`);
+    ? result('cli', 'Sitecore CLI', 'warn', `Version ${version}${formNote}. SitecoreAI tooling expects version 6 or later.`, 'Run "dotnet tool update sitecore.cli", then "dotnet sitecore plugin init --overwrite".')
+    : result('cli', 'Sitecore CLI', 'ok', `Version ${version}${formNote}`);
   let plugins;
   try { plugins = await cli(['sitecore', 'plugin', 'list']); } catch (e) {
     return [cliCheck, result('plugins', 'CLI plugins', 'warn', `Couldn't list plugins (${firstLine(e.output || e.message)}).`, 'Run "dotnet sitecore plugin list" in the project folder to see what is wrong.')];
   }
-  const need = [['Serialization', /Extensibility\.Serialization/i], ['XM Cloud', /Extensibility\.XMCloud/i]].filter(([, re]) => !re.test(plugins)).map(([n]) => n);
+  const need = [['Serialization', /Extensibility\.Serialization/i], ['XM Cloud', /Extensibility\.(XMCloud|SitecoreAI)/i]].filter(([, re]) => !re.test(plugins)).map(([n]) => n);
   return [cliCheck, need.length
     ? result('plugins', 'CLI plugins', 'fail', `Missing the ${need.join(' and ')} plugin.`, `Run ${need.map((n) => `"dotnet sitecore plugin add -n Sitecore.DevEx.Extensibility.${n === 'XM Cloud' ? 'XMCloud' : n}"`).join(' and ')}.`)
     : result('plugins', 'CLI plugins', 'ok', 'Serialization and XM Cloud plugins installed')];
@@ -86,10 +95,17 @@ async function checkLogin(project, source, fetchImpl) {
   const name = (source && cloud.find((e) => e.name === source)) ? source : (cloud[0] && cloud[0].name);
   if (!name) return result('login', 'Cloud login', 'warn', 'No cloud environment is connected in .sitecore/user.json.', 'Open the connection settings and use "Add cloud environment".');
   try {
-    await cliSessionProvider({ endpoint: resolveEndpoint(project.userJson, name), fetchImpl }).getToken();
-    return result('login', 'Cloud login', 'ok', `Signed in (checked with "${name}")`);
+    const ep = resolveEndpoint(project.userJson, name);
+    const org = tokenOrg(await cliSessionProvider({ endpoint: ep, fetchImpl }).getToken());
+    const orgText = org.name ? ` to "${org.name}"` : '';
+    // The login is for one organization. An environment of another one connects, but shows no content.
+    if (orgMismatch(ep.host, { org }) === true) {
+      return result('login', 'Cloud login', 'warn', `Signed in${orgText}, but "${name}" (${hostOrgKey(ep.host)}…) looks like it belongs to a different organization. It will show no sites.`,
+        `Run "${logoutCommand(project.root)}", then "${loginCommand(project.root)}" and pick the organization that owns "${name}" in the browser.`);
+    }
+    return result('login', 'Cloud login', 'ok', `Signed in${orgText} (checked with "${name}")`);
   } catch (e) {
-    return result('login', 'Cloud login', 'fail', e.message, 'In the project folder run "dotnet sitecore cloud login", then reconnect.');
+    return result('login', 'Cloud login', 'fail', e.message, `In the project folder run "${loginCommand(project.root)}", then reconnect.`);
   }
 }
 
@@ -154,7 +170,7 @@ async function checkLocalCm(project, target, fetchLocal, localClient) {
     const sites = await localClient.listSites();
     return result('local-cm', 'Local CM', 'ok', `${base} answers · Authoring API works (${sites.length} site(s))`);
   } catch (e) {
-    return result('local-cm', 'Local CM', 'warn', `${base} answers, but its Authoring API failed: ${firstLine(e.message)}`, 'Make sure you are logged in ("dotnet sitecore cloud login") and the local endpoint was connected with --allow-write true.');
+    return result('local-cm', 'Local CM', 'warn', `${base} answers, but its Authoring API failed: ${firstLine(e.message)}`, `Make sure you are logged in ("${loginCommand(project.root)}") and the local endpoint was connected with --allow-write true.`);
   }
 }
 
@@ -168,7 +184,7 @@ async function runHealthCheck({ project, source, target, dotnet, fetchLocal = fe
   const add = (list) => { for (const c of [].concat(list)) { checks.push(c); onCheck(c); } };
   add(checkProject(project));
   await Promise.all([
-    checkCli(cliRun).then(add),
+    checkCli(cliRun, project.root).then(add),
     checkLogin(project, source, fetchImpl).then(add),
     checkDocker(exec, now).then(add),
     checkLocalCm(project, target || (project.endpoints.find((e) => e.kind === 'local') || {}).name, fetchLocal, localClient).then(add),

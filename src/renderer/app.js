@@ -79,6 +79,7 @@ function applyProject(info) {
   $('connectBtn').disabled = cloud.length === 0;
   if (!info.hasToolManifest) toast('No .config/dotnet-tools.json found. Run "dotnet tool restore" in the project.', 'err');
 
+  if (info.loginCommand) $('loginCmd').textContent = info.loginCommand;
   renderProfiles();
   renderConn();
   renderMode();
@@ -185,16 +186,44 @@ async function connect({ silent = false } = {}) {
     const r = await call(api.connect, { source, auth, remember: $('remember').checked });
     state.connected = true;
     saveSettings({ lastSource: source, lastTarget: $('target').value });
-    setStatus(`Connected · ${r.sites.length} site(s)`, 'ok');
-    renderConn();
-    if ($('connDialog').open) $('connDialog').close();
+    renderNoSites(r.diagnosis || null);
+    if (r.diagnosis) {
+      // Connected but nothing visible: keep the dialog open with the reason and the fix.
+      setStatus(`Connected · 0 site(s)`, 'warn');
+      renderConn();
+      if (!$('connDialog').open) $('connDialog').showModal();
+    } else {
+      setStatus(`Connected · ${r.sites.length} site(s)`, 'ok');
+      renderConn();
+      if ($('connDialog').open) $('connDialog').close();
+    }
     renderSites(r.sites);
     await loadTreeRoot(r.sites.length === 1 ? r.sites[0].rootPath : '/sitecore/content');
   } catch (e) {
     state.connected = false;
+    renderNoSites(null);
     setStatus(e.message, 'err'); renderConn('err');
     if (silent) { $('connDialog').showModal(); }
   } finally { $('connectBtn').disabled = false; }
+}
+function renderNoSites(d) {
+  $('noSites').classList.toggle('hidden', !d);
+  if (!d) return;
+  $('noSitesMsg').textContent = d.message;
+  $('noSitesFix').textContent = d.fix || '';
+  $('reloginBtn').classList.toggle('hidden', !d.fix);
+  $('reloginNote').textContent = '';
+}
+async function startRelogin() {
+  const btn = $('reloginBtn');
+  btn.disabled = true;
+  try {
+    const r = await call(api.startLogin);
+    $('reloginNote').replaceChildren(r.opened
+      ? 'A terminal is running the login. Pick the right organization in the browser; DevSync reconnects when you finish.'
+      : el('span', {}, 'Run in the project folder: ', el('code', {}, r.logout), ' then ', el('code', {}, r.login), '. Then click Connect.'));
+  } catch (e) { $('reloginNote').textContent = e.message; }
+  finally { btn.disabled = false; }
 }
 function setStatus(t, k = '') { const s = $('connStatus'); s.textContent = t; s.className = `status ${k}`; }
 
@@ -203,7 +232,14 @@ async function loadCloudProjects() {
   const btn = $('loadProjects');
   btn.disabled = true; btn.textContent = 'Loading…';
   try {
-    const projects = await call(api.cloudProjects);
+    const res = await call(api.cloudProjects);
+    const projects = Array.isArray(res) ? res : res.projects;
+    const org = !Array.isArray(res) && res.org && (res.org.name || res.org.id);
+    const line = $('orgLine');
+    line.className = 'org-line';
+    line.replaceChildren(org
+      ? el('span', {}, 'Projects in ', el('b', {}, org), ', the organization your CLI login is for.')
+      : el('span', {}, 'Projects in the organization your CLI login is for.'));
     const sel = $('cloudProject');
     sel.replaceChildren(...(projects.length ? projects.map((p) => el('option', { value: p.id }, p.name)) : [el('option', { value: '' }, 'No projects found')]));
     sel.disabled = !projects.length;
@@ -217,7 +253,13 @@ async function loadCloudEnvironments() {
   if (!projectId) return;
   box.replaceChildren(el('div', { class: 'hint' }, 'Loading environments…'));
   try {
-    const envs = await call(api.cloudEnvironments, { projectId });
+    const res = await call(api.cloudEnvironments, { projectId });
+    const envs = Array.isArray(res) ? res : res.environments;
+    if (!Array.isArray(res) && res.sourceInOtherOrg) {
+      const line = $('orgLine');
+      line.className = 'org-line warn';
+      line.append(' ', el('span', {}, `"${res.sourceInOtherOrg}" is not in this organization: `, el('button', { type: 'button', class: 'link', onclick: startRelogin }, 'log in to its organization'), '.'));
+    }
     const hosts = new Set((state.project?.endpoints || []).map((e) => short(e.host).toLowerCase()));
     box.replaceChildren(...(envs.length ? envs.map((e) => {
       const already = e.host && hosts.has(short(e.host).toLowerCase());
@@ -740,6 +782,7 @@ function wire() {
   $('source').addEventListener('change', () => { state.connected = false; renderConn(); setStatus(''); loadRememberedCreds(); });
   $('target').addEventListener('change', () => { saveSettings({ lastTarget: $('target').value }); state.planned = null; renderConn(); renderMode(); });
   $('doctorBtn').addEventListener('click', openDoctor);
+  $('reloginBtn').addEventListener('click', startRelogin);
   $('doctorLink').addEventListener('click', openDoctor);
   $('doctorAgain').addEventListener('click', openDoctor);
   $('connectBtn').addEventListener('click', () => connect());
@@ -771,7 +814,9 @@ async function externalCommand(cmd) {
   if (!cmd || typeof cmd !== 'object') return;
   await started;
   if (cmd.type === 'reconnect') {
-    if (state.project && !state.busy && !state.connected && $('source').value) await connect({ silent: true });
+    // After a new CLI login (user.json changed). "force": the old connection saw nothing (0 sites).
+    const empty = !$('noSites').classList.contains('hidden');
+    if (state.project && !state.busy && (!state.connected || empty || cmd.force) && $('source').value) await connect({ silent: true });
     return;
   }
   if (cmd.type === 'doctor') { await openDoctor(); return; }

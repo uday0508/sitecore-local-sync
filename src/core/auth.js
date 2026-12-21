@@ -1,5 +1,7 @@
 'use strict';
 
+const { loginCommand } = require('./cliForm');
+
 const DEFAULT_AUTHORITY = 'https://auth.sitecorecloud.io';
 const DEFAULT_AUDIENCE = 'https://api.sitecorecloud.io';
 
@@ -35,7 +37,7 @@ async function postToken(fetchImpl, authority, body) {
   if (!res.ok || !json.access_token) {
     const why = json.error_description || json.error || text.slice(0, 200);
     if ([400, 401, 403].includes(res.status) && body && body.grant_type === 'refresh_token') {
-      const e = new Error('Your Sitecore CLI login has expired. Run "dotnet sitecore cloud login" in the project folder, then connect again.');
+      const e = new Error(`Your Sitecore CLI login has expired. Run "${loginCommand()}" in the project folder, then connect again.`);
       e.code = 'LOGIN_EXPIRED'; e.detail = why;
       throw e;
     }
@@ -88,7 +90,7 @@ function cliSessionProvider({ endpoint, fetchImpl = fetch }) {
         return access;
       }
       if (access) return access; // No expiry info, so try it anyway.
-      throw new Error('No CLI session token found. Run "dotnet sitecore cloud login" in your project folder, or use an automation client.');
+      throw new Error(`No CLI session token found. Run "${loginCommand()}" in your project folder, or use an automation client.`);
     },
   };
 }

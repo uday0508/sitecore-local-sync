@@ -1,5 +1,7 @@
 'use strict';
 
+const { loginCommand } = require('./cliForm');
+
 /**
  * Turn Sitecore CLI output from a failed run into one plain-language next step.
  * stage: 'pull' (cloud), 'snapshot' | 'push' | 'cleanup' (local)
@@ -13,7 +15,7 @@ function explainCliFailure(lines, stage) {
       : 'The cloud environment is not reachable. Check your internet connection or VPN.';
   }
   if (/\b401\b|Unauthorized|invalid_grant|refresh token|not logged in|log in again|login/i.test(text)) {
-    return 'Your Sitecore login has expired. Run "dotnet sitecore cloud login" in the project folder, then sync again.';
+    return `Your Sitecore login has expired. Run "${loginCommand()}" in the project folder, then sync again.`;
   }
   if (/\b403\b|Forbidden|access denied/i.test(text)) return 'Access denied. Your account has no access to this environment.';
   if (/not configured to allow writing/i.test(text)) return 'The Sitecore CLI refused the endpoint because allowWrite is off. Update DevSync to the latest version.';

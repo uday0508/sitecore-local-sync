@@ -78,7 +78,7 @@ function resolveEndpoint(userJson, name) {
 const DEPLOY_HOST = /deploy-api|xmclouddeploy|deploy\.sitecorecloud\.io|auth\.sitecorecloud\.io/i;
 function isLoginEndpoint(name, ep) {
   if (DEPLOY_HOST.test(String(ep.host || ''))) return true;
-  return !ep.ref && !!(ep.authority || ep.accessToken || ep.refreshToken) && !isLocalHost(ep.host) && /^xmcloud$/i.test(name);
+  return !ep.ref && !!(ep.authority || ep.accessToken || ep.refreshToken) && !isLocalHost(ep.host) && /^(xmcloud|sitecoreai|cloud)$/i.test(name);
 }
 
 function listEndpoints(userJson) {

@@ -56,6 +56,7 @@
     removeLegacy: call('project:removeLegacy'),
     saveReport: call('report:save'),
     doctor: call('doctor:run'),
+    startLogin: call('login:start'),
     resolveConflicts: call('sync:resolve'),
     onEvent: on('sync:event'),
     onConflicts: on('sync:conflicts'),

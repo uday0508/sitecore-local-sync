@@ -72,7 +72,8 @@ A Sitecore Marketplace panel can send the open page to VS Code with one of these
 ## Troubleshooting
 
 - **"Can't verify the HTTPS certificate of xmcloudcm.localhost"**: run `mkcert -install` (or your project's `init.ps1`), or set `devsync.localCaCertificate` to mkcert's `rootCA.pem`. Run `mkcert -CAROOT` to find it.
-- **"Your Sitecore login has expired"**: run `dotnet sitecore cloud login` in the project folder.
+- **"Your Sitecore login has expired"**: run `dotnet sitecore cloud login` in the project folder (`dotnet sitecore login` on newer CLI releases; DevSync supports both and shows the right one).
+- **"Connected · 0 site(s)"**: your CLI login is for a different organization than the environment. Click **Log in to the right organization** in the connection dialog and pick the organization in the browser; DevSync reconnects when you finish.
 - **Something doesn't work**: run **DevSync: Check setup** first. It names the problem and the fix.
 - **Nothing happens on sync**: open **DevSync: Show log** for the full CLI output.
 - **"refused the Content Transfer API"**: copying between cloud environments needs the Organization Admin or Owner role. Create an automation client for the environment in Deploy and enter it under *Target environment sign-in*.

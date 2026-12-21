@@ -19,7 +19,7 @@ const { createSourceClient, createLocalClient, planSync, executeSync } = require
 const { runHealthCheck, formatChecks } = require('../core/doctor');
 const { loadLastReport } = require('../core/report');
 
-const VERSION = '0.20.0';
+const VERSION = '0.21.0';
 const SCOPE = z.enum(['SingleItem', 'ItemAndChildren', 'ItemAndDescendants']);
 const ITEMS = z.array(z.object({
   path: z.string().describe('Sitecore item path, e.g. /sitecore/content/Acme/Home/Products'),

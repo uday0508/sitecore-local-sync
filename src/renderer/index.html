@@ -135,6 +135,7 @@
           <button type="button" class="btn small" id="loadProjects">Load my projects</button>
           <select id="cloudProject" class="grow" disabled><option>—</option></select>
         </div>
+        <div class="org-line hidden" id="orgLine"></div>
         <div class="envlist" id="envList"></div>
         <div class="row">
           <input id="envIdManual" class="grow" placeholder="…or paste an environment ID" spellcheck="false" />
@@ -147,7 +148,7 @@
         <button type="button" data-mode="cli" class="on">My CLI login</button>
         <button type="button" data-mode="automation">Automation client</button>
       </div>
-      <div class="hint" id="authCli">Uses <code>dotnet sitecore cloud login</code>. Nothing else to set up.</div>
+      <div class="hint" id="authCli">Uses <code id="loginCmd">dotnet sitecore cloud login</code>. Nothing else to set up.</div>
       <div id="authAutomation" class="hidden">
         <div class="grid2">
           <label>Client ID <input id="clientId" autocomplete="off" spellcheck="false" /></label>
@@ -162,6 +163,12 @@
           <label>Client ID <input id="tgtClientId" autocomplete="off" spellcheck="false" /></label>
           <label>Client secret <input id="tgtClientSecret" type="password" autocomplete="off" /></label>
         </div>
+      </div>
+
+      <div class="notice warn hidden" id="noSites">
+        <div id="noSitesMsg"></div>
+        <div class="hint" id="noSitesFix"></div>
+        <div class="row"><button type="button" class="btn small" id="reloginBtn">Log in to the right organization</button><span class="hint" id="reloginNote"></span></div>
       </div>
 
       <div class="dialog-foot">

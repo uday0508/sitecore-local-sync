@@ -17,13 +17,17 @@
  *   platform.onLoginExpired(root, err)     -> offer to log in again (optional)
  *   platform.dotnet                        -> path to dotnet (optional)
  *   platform.fetchCloud                    -> fetch() for cloud APIs (optional; default global fetch)
+ *   platform.startLogin(root, commands)    -> open a terminal running the CLI logout + login (optional)
  */
 const fs = require('fs');
 const path = require('path');
-const { loadProject } = require('../core/project');
+const { loadProject, resolveEndpoint } = require('../core/project');
 const { listProfiles, saveProfile, deleteProfile, getLastSync } = require('../core/profiles');
 const { createSourceClient, createLocalClient, planSync, executeSync } = require('../core/sync');
-const { listProjects, listEnvironments, connectEnvironment } = require('../core/environments');
+const { listProjects, listEnvironments, connectEnvironment, detectCloudForm } = require('../core/environments');
+const { loginCommand, logoutCommand } = require('../core/cliForm');
+const { tokenOrg, hostOrgKey, orgMismatch } = require('../core/orgs');
+const { cliSessionProvider } = require('../core/auth');
 const { projectDataDir, migrateLegacy, removeLegacy } = require('../core/paths');
 const { toHtml, toCsv, loadLastReport } = require('../core/report');
 const { runHealthCheck } = require('../core/doctor');
@@ -48,7 +52,7 @@ function createHost(platform, factories = {}) {
     copy: factories.executeCopy || executeCopy,
     doctor: factories.runHealthCheck || runHealthCheck,
   };
-  const session = { project: null, client: null, sourceName: null, sourceAuth: null, abort: null, planned: null, plannedFor: null, running: null };
+  const session = { project: null, client: null, sourceName: null, sourceAuth: null, orgHosts: [], abort: null, planned: null, plannedFor: null, running: null };
   let pendingConflict = null;
 
   // While a preview or sync runs, nothing that changes its inputs is allowed (project, connection,
@@ -70,6 +74,41 @@ function createHost(platform, factories = {}) {
 
   const needProject = () => { if (!session.project) throw new Error('Open a project first.'); return session.project.root; };
   const credKey = (root, ep) => `${root}::${ep}`.toLowerCase();
+  // The organization the CLI login belongs to (null when the token doesn't say).
+  async function loginOrg() {
+    try {
+      const login = session.project.endpoints.find((e) => e.kind === 'login') || session.project.endpoints.find((e) => e.kind === 'cloud') || null;
+      const ep = login && resolveEndpoint(session.project.userJson, login.name);
+      return ep ? tokenOrg(await cliSessionProvider({ endpoint: ep }).getToken()) : null;
+    } catch { return null; }
+  }
+
+  /**
+   * "Connected · 0 site(s)": say why. Usually the CLI login is for another organization than the
+   * environment's (the token works, but sees no content); otherwise the account lacks read access.
+   */
+  async function diagnoseNoSites(client, source) {
+    const host = client.endpoint || '';
+    let contentItems = null;
+    try { const root = await client.getItemWithChildren({ path: '/sitecore/content' }); contentItems = root ? (root.children || []).length : 0; } catch { contentItems = null; }
+    let org = null;
+    try { if (client.tokenProvider && client.tokenProvider.mode !== 'automation') org = tokenOrg(await client.tokenProvider.getToken()); } catch { org = null; }
+    const mismatch = orgMismatch(host, { orgHosts: session.orgHosts, org });
+    const root = session.project.root;
+    const login = loginCommand(root); const logout = logoutCommand(root);
+    const orgText = org && org.name ? `"${org.name}"` : 'another organization';
+    const envKey = hostOrgKey(host);
+    const message = mismatch
+      ? `Connected, but "${source}" shows no sites. Your CLI login is for ${orgText}, and "${source}" looks like it belongs to a different organization${envKey ? ` (${envKey}…)` : ''}.`
+      : contentItems === 0 || contentItems === null
+        ? `Connected, but "${source}" shows no content to your login. This usually means you are logged in to a different organization than the one that owns "${source}"${org && org.name ? ` (you are logged in to "${org.name}")` : ''}, or your account has no access to its content.`
+        : `Connected, but "${source}" has no sites (it has ${contentItems} item(s) under /sitecore/content). Browse the content tree instead.`;
+    const fix = contentItems > 0 && !mismatch
+      ? ''
+      : `Log in again and pick the organization that owns "${source}": run "${logout}", then "${login}". If the browser doesn't ask for an organization, use a private window or switch organization in the Sitecore Cloud Portal first.`;
+    return { kind: 'no-sites', mismatch, org, envKey, contentItems, message, fix, loginCommand: login, logoutCommand: logout };
+  }
+
   const localClientFor = (target) => make.local(session.project, target, { fetchImpl: platform.fetchLocal });
   // For a cloud target ("Copy to environment") the target's read-only Authoring client plays the
   // part of the local CM in planning: items it already has with the same ID are left out.
@@ -85,6 +124,7 @@ function createHost(platform, factories = {}) {
     return {
       legacy: legacy.found ? { path: legacy.path, bytes: legacy.bytes } : null,
       lastReport: loadLastReport(p.root),
+      loginCommand: loginCommand(p.root),
       root: p.root, endpoints: p.endpoints.map((e) => (e.kind === 'cloud' ? { ...e, looksProd: looksLikeProduction(e.name, e.host) } : e)), hasUserJson: p.hasUserJson, hasToolManifest: p.hasToolManifest,
       profiles: listProfiles(p.root).map((pr) => ({ ...pr, lastSyncAt: getLastSync(p.root, pr.name) })),
     };
@@ -141,7 +181,8 @@ function createHost(platform, factories = {}) {
         if (auth.mode === 'automation' && remember) {
           await platform.secrets.set(credKey(session.project.root, source), JSON.stringify({ clientId: auth.clientId, clientSecret: auth.clientSecret }));
         }
-        return { sites, endpoint: client.endpoint };
+        const diagnosis = sites.length ? null : await diagnoseNoSites(client, source);
+        return { sites, endpoint: client.endpoint, diagnosis };
       } catch (e) {
         if (isLoginExpired(e) && platform.onLoginExpired) platform.onLoginExpired(session.project.root, e);
         throw e;
@@ -149,8 +190,27 @@ function createHost(platform, factories = {}) {
     },
 
     // Environment discovery through the official Sitecore CLI (runs in the project folder).
-    'env:projects': async () => withLogin(() => listProjects(needProject(), { onLine: cliLog, dotnet: platform.dotnet })),
-    'env:list': async ({ projectId }) => withLogin(() => listEnvironments(needProject(), projectId, { onLine: cliLog, dotnet: platform.dotnet })),
+    'env:projects': async () => {
+      const projects = await withLogin(() => listProjects(needProject(), { onLine: cliLog, dotnet: platform.dotnet }));
+      session.orgHosts = [];
+      return { projects, org: await loginOrg(), loginCommand: loginCommand(session.project.root), logoutCommand: logoutCommand(session.project.root) };
+    },
+    'env:list': async ({ projectId }) => {
+      const envs = await withLogin(() => listEnvironments(needProject(), projectId, { onLine: cliLog, dotnet: platform.dotnet }));
+      // Hosts known to be in the login's organization, to spot an environment from another one.
+      session.orgHosts = [...new Set([...session.orgHosts, ...envs.map((e) => e.host).filter(Boolean)])];
+      const current = session.sourceName && session.project.endpoints.find((e) => e.name === session.sourceName);
+      const mismatch = current ? orgMismatch(current.host, { orgHosts: session.orgHosts }) : null;
+      return { environments: envs, sourceInOtherOrg: mismatch ? session.sourceName : null };
+    },
+    // Re-login (to pick another organization): a terminal where the platform has one, else the commands.
+    'login:start': async () => {
+      const root = needProject();
+      await detectCloudForm(root, { dotnet: platform.dotnet }).catch(() => null);
+      const commands = { logout: logoutCommand(root), login: loginCommand(root) };
+      const opened = platform.startLogin ? await platform.startLogin(root, commands) : false;
+      return { ...commands, opened: !!opened };
+    },
     'env:connect': async ({ environmentId }) => {
       notWhileRunning();
       await withLogin(() => connectEnvironment(needProject(), environmentId, { onLine: cliLog, dotnet: platform.dotnet }));

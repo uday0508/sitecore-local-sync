@@ -353,3 +353,12 @@ dialog#doctorDialog { width: 720px; max-width: 92vw; }
 .copy-facts { margin: 0; padding-left: 18px; font-size: 12px; color: var(--muted); display: flex; flex-direction: column; gap: 4px; }
 .copy-facts b { color: var(--text); }
 optgroup { color: var(--muted); }
+
+/* ---------- organization / no sites ---------- */
+.org-line { font-size: 12px; color: var(--muted); margin: 6px 2px 2px; }
+.org-line b { color: var(--text); }
+.org-line.warn { color: var(--warn); }
+.notice.warn { border-color: rgba(224,166,75,.45); background: rgba(224,166,75,.08); display: flex; flex-direction: column; gap: 6px; }
+.notice.warn .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.notice.warn code { font-size: 11px; }
+.status.warn { color: var(--warn); }
