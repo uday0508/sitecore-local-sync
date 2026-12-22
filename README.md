@@ -4,6 +4,8 @@
 
 [![VS Code Marketplace](https://img.shields.io/visual-studio-marketplace/v/uday0508.devsync-sitecoreai?label=VS%20Code%20Marketplace)](https://marketplace.visualstudio.com/items?itemName=uday0508.devsync-sitecoreai) [![Installs](https://img.shields.io/visual-studio-marketplace/i/uday0508.devsync-sitecoreai)](https://marketplace.visualstudio.com/items?itemName=uday0508.devsync-sitecoreai)
 
+![DevSync: connect, pick pages, Sync to local, read the report](docs/demo.gif)
+
 Sitecore's tools move content cloud ↔ cloud (Content Transfer / Item Transfer APIs) and XP → cloud (SitecoreAI Pathway). Getting cloud content *down to a developer laptop* still means hand-writing module JSON, running `ser pull` / `ser push` by hand, and guessing which datasources and media a page needs. DevSync replaces that with a desktop app:
 
 1. **Open** your solution once. DevSync remembers the project, the environments and how you signed in, and reconnects by itself next time.

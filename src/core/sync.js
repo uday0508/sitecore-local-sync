@@ -403,7 +403,7 @@ async function executeSync(project, profile, planned, {
     orphans.push(...dropped);
     const byTpl = new Map();
     for (const d of dropped) byTpl.set(d.template, [...(byTpl.get(d.template) || []), d.path]);
-    for (const d of dropped) issue({ type: 'orphan', path: d.path, id: d.id, templateId: d.template, items: d.items, detail: `Its template is missing in the cloud, so it can't be pushed${(d.items || 1) > 1 ? ` (with ${d.items - 1} below)` : ''}.`, fix: 'Change its template or delete it in the cloud.', more: `template ${d.template}` });
+    for (const d of dropped) issue({ type: 'orphan', path: d.path, id: d.id, templateId: d.template, items: d.items, detail: `Its template is missing in the cloud, so it can't be pushed${(d.items || 1) > 1 ? ` (with ${d.items - 1} below)` : ''}.`, fix: 'Change its template or delete it in the cloud.' });
     for (const [t, paths] of byTpl) {
       warn(`Skipped ${paths.join(', ')} (and anything under it): it uses template ${t}, which doesn't exist in the cloud environment, so the item is orphaned there. To fix: in the cloud Content Editor, search for ${t}. If nothing is found, the template was deleted, so change that item's template or delete the item.`);
     }

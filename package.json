@@ -1,7 +1,7 @@
 {
   "name": "devsync",
   "productName": "DevSync for SitecoreAI",
-  "version": "0.24.2",
+  "version": "0.24.3",
   "description": "Pull content from a SitecoreAI cloud environment into your local Docker CM: pick items, follow dependencies, sync deltas, mask PII.",
   "main": "src/main/main.js",
   "bin": {
@@ -12,7 +12,8 @@
     "start": "electron .",
     "test": "node --test test/*.test.js",
     "dist:win": "electron-builder --win",
-    "dist:mac": "electron-builder --mac"
+    "dist:mac": "electron-builder --mac",
+    "demo:record": "electron scripts/record-demo.js"
   },
   "license": "Apache-2.0",
   "engines": {

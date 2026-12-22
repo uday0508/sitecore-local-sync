@@ -2,13 +2,15 @@
 
 Pull real content from a SitecoreAI cloud environment into your **local Docker CM**, with everything it depends on, without leaving VS Code.
 
+![DevSync: connect, pick pages, Sync to local, read the report](https://raw.githubusercontent.com/uday0508/sitecore-local-sync/HEAD/extension/media/demo.gif)
+
 Open DevSync, tick a page in the content tree and run **Sync to local**. DevSync brings the page and its templates, base templates, renderings, datasources, media and parent folders, then pushes them into your local CM with the Sitecore CLI.
 
 Syncs only ever push to a `localhost` CM. A cloud environment is only written to when you choose **Copy to environment** and confirm it by name.
 
 ## What you get
 
-![DevSync in VS Code (Dark Modern)](media/screenshots/dark.png)
+![DevSync in VS Code (Dark Modern)](https://raw.githubusercontent.com/uday0508/sitecore-local-sync/HEAD/extension/media/screenshots/dark.png)
 
 DevSync opens as a **full editor tab** with the same three-column screen as the DevSync desktop app: pick content, sync to local, and live activity. It follows your VS Code color theme (dark, light or high contrast).
 

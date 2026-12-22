@@ -20,7 +20,7 @@ const { runHealthCheck, formatChecks } = require('../core/doctor');
 const { loadLastReport } = require('../core/report');
 const { preflightLocal, preflightError } = require('../core/preflight');
 
-const VERSION = '0.24.2';
+const VERSION = '0.24.3';
 const SCOPE = z.enum(['SingleItem', 'ItemAndChildren', 'ItemAndDescendants']);
 const ITEMS = z.array(z.object({
   path: z.string().describe('Sitecore item path, e.g. /sitecore/content/Acme/Home/Products'),

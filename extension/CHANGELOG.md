@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.7
+
+- A 25-second demo of connect, pick, Sync to local and the report, at the top of this page.
+- Shorter report text for orphaned items (the template ID shows once).
+
 ## 0.3.6
 
 - **Login fixed: DevSync now runs the Sitecore login itself, always in the project folder.** Before, it typed the command into a reused "DevSync: Sitecore login" terminal, which could still be sitting in another project's folder. The new token then went to that project, and this one stayed expired however often you logged in.

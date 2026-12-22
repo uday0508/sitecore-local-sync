@@ -116,7 +116,7 @@
     try { return await fn(arg); } catch (e) {
       if (e !== CANCEL) throw e;
       const message = 'Cancelled. Nothing more was changed.';
-      emit({ type: 'report', report: { at: new Date().toISOString(), status: 'cancelled', source: arg.profile.source, target: arg.profile.target, mode: 'full', profile: arg.profile.name, counts: {}, issues: [{ type: 'notice', severity: 'info', path: '', detail: message, fix: 'Run the sync again when you are ready.' }] } });
+      emit({ type: 'report', report: { at: new Date().toISOString(), status: 'cancelled', source: arg.profile.source, target: arg.profile.target, mode: 'full', profile: arg.profile.name, counts: {}, issues: [{ type: 'notice', severity: 'info', path: '', detail: message, fix: 'Sync again when ready.' }] } });
       emit({ type: 'cancelled', message });
       return { ok: false, error: message, cancelled: true };
     } finally { conflictResolve = null; }
@@ -154,7 +154,7 @@
       emit({ type: 'log', level: 'info', message: 'Discovering dependencies (datasources, media, ...)' });
       await cw(500);
       current = plan(profile, mode);
-      emit({ type: 'log', level: 'info', message: `Plan ready: ${current.plan.includes.length} include(s)` });
+      emit({ type: 'log', level: 'info', message: `Plan ready: ${current.plan.includes.length} includes` });
       return okr(current);
     }, arg),
     doctor: async () => {
@@ -164,9 +164,9 @@
         { id: 'cli', label: 'Sitecore CLI', status: 'ok', detail: 'Version 6.0.23' },
         { id: 'plugins', label: 'CLI plugins', status: 'ok', detail: 'Serialization and XM Cloud plugins installed' },
         { id: 'login', label: 'Cloud login', status: 'ok', detail: 'Signed in (checked with "prod")' },
-        { id: 'docker', label: 'Docker', status: 'ok', detail: 'CM container "acme-cm-1" is running (Up 2 hours (healthy))' },
-        { id: 'local-cm', label: 'Local CM', status: 'ok', detail: 'https://xmcloudcm.localhost answers · Authoring API works (2 site(s))' },
-        { id: 'base-image', label: 'CM base image', status: 'warn', detail: 'scr.sitecore.com/xmcloud/xmcloud-cm:1-ltsc2022 is 47 days old (tag 1-ltsc2022). Cloud environments get the newest base image on every deployment, so your local CM can behave differently from the cloud.', fix: 'Pull the newest images and restart: run ./up.ps1 (it fetches the latest base image), or "docker compose pull" then "docker compose up -d".' },
+        { id: 'docker', label: 'Docker', status: 'ok', detail: 'acme-cm-1 is running' },
+        { id: 'local-cm', label: 'Local CM', status: 'ok', detail: 'https://xmcloudcm.localhost answers · Authoring API works (2 sites)' },
+        { id: 'base-image', label: 'CM base image', status: 'warn', detail: '47 days old (1-ltsc2022); the cloud runs the newest one.', fix: 'Run "docker compose pull", then ./up.ps1.' },
       ];
       return okr({ checks, summary: { ok: 6, warn: 1, fail: 0, skip: 0 }, healthy: true });
     },
@@ -176,11 +176,11 @@
         // Copy to a cloud environment (Content Transfer API).
         const n = current.plan.includes.reduce((a, i) => a + (i.scope === 'SingleItem' ? 1 : 6), 0);
         step('pull', 'running', 'exporting'); emit({ type: 'log', level: 'info', message: `Starting the export in https://xmc-acme-${profile.source}.sitecorecloud.io (${current.plan.includes.length} tree(s)).` });
-        await cw(900); step('pull', 'done', `${n} item(s) exported`);
+        await cw(900); step('pull', 'done', `${n} items exported`);
         step('check', 'running', 'uploading');
         for (let k = 1; k <= 4; k++) { await cw(250); step('check', 'running', `chunk ${k}/4`); }
-        step('check', 'done', '4 chunk(s) uploaded');
-        step('push', 'running', 'importing'); await cw(900); step('push', 'done', `${n} item(s) imported`);
+        step('check', 'done', '4 chunks uploaded');
+        step('push', 'running', 'importing'); await cw(900); step('push', 'done', `${n} items imported`);
         emit({ type: 'log', level: 'info', message: `Import finished: ${n} of ${n} item(s) written to the target.` });
         const report = { at: new Date().toISOString(), status: 'completed', kind: 'copy', source: profile.source, target: profile.target, mode: 'full', profile: profile.name, counts: { includes: current.plan.includes.length, exported: n, imported: n, alreadyInTarget: 9, skippedItems: 0 }, issues: [{ type: 'notice', severity: 'info', path: '', detail: `9 template(s), rendering(s) and folder(s) already exist in the target with the same ID, so they were not copied.`, fix: 'Nothing to do.' }] };
         emit({ type: 'report', report });
@@ -191,8 +191,8 @@
       emit({ type: 'log', level: 'cmd', message: `> dotnet sitecore ser pull -n ${profile.source}` });
       for (const i of current.plan.includes) { await cw(90); emit({ type: 'log', level: 'info', message: `[master] Serialized ${i.path}` }); }
       const files = current.plan.includes.reduce((a, i) => a + (i.scope === 'SingleItem' ? 1 : 6), 0);
-      step('pull', 'done', `${files} item file(s)`);
-      if (profile.mask.enabled) { step('mask', 'running'); await cw(300); step('mask', 'done', '4 value(s) masked in 3 file(s)'); } else step('mask', 'skipped');
+      step('pull', 'done', `${files} item files`);
+      if (profile.mask.enabled) { step('mask', 'running'); await cw(300); step('mask', 'done', '4 values masked in 3 files'); } else step('mask', 'skipped');
       step('check', 'running', 'comparing with your local CM');
       emit({ type: 'log', level: 'cmd', message: `> dotnet sitecore ser pull -n ${profile.target}` });
       await cw(300);
@@ -200,12 +200,12 @@
       if (!conflictShown && !dryRun) {
         conflictShown = true;
         conflicts = [{ path: '/sitecore/content/Acme/Acme Global/Home/Data', kind: 'content', localId: '1d6b613eab204e3593ba36035851233c', cloudId: '4051b852676b4ac48da02acc2f807a07', localItems: 3 }];
-        emit({ type: 'log', level: 'warn', message: '1 local item(s) have the same path as a cloud item but a different ID.' });
-        step('check', 'waiting', '1 conflict(s): waiting for your choice');
+        emit({ type: 'log', level: 'warn', message: '1 local item has the same path as a cloud item but a different ID.' });
+        step('check', 'waiting', '1 conflict: waiting for your choice');
         const answer = profile.onConflict !== 'ask' && profile.onConflict ? { decision: profile.onConflict } : await new Promise((r) => { conflictResolve = r; conflictListener(conflicts); });
         if (answer.decision === 'cancel') throw CANCEL;
-        emit({ type: 'log', level: 'info', message: answer.decision === 'replace' ? 'Moved local …/Home/Data to the local Recycle Bin.' : 'Skipped 1 conflicting path(s). Your local versions were kept.' });
-        step('check', 'done', `1 conflict(s): ${answer.decision === 'replace' ? 'replaced local' : 'kept local'}`);
+        emit({ type: 'log', level: 'info', message: answer.decision === 'replace' ? 'Moved local …/Home/Data to the local Recycle Bin.' : 'Skipped 1 conflicting path. Your local version was kept.' });
+        step('check', 'done', `1 conflict: ${answer.decision === 'replace' ? 'replaced local' : 'kept local'}`);
         current.decision = answer.decision;
       } else step('check', 'done', 'no conflicts');
       if (dryRun) step('push', 'skipped', 'dry run: nothing changed locally');
@@ -217,9 +217,9 @@
         lastSync[profile.name] = new Date().toISOString();
       }
       const issues = [];
-      if (current.decision === 'replace') issues.push({ type: 'conflict-replaced', severity: 'info', path: '/sitecore/content/Acme/Acme Global/Home/Data', id: '1d6b613eab204e3593ba36035851233c', detail: 'Local item 1d6b613e… (same path as cloud item 4051b852…) was moved to the local Recycle Bin and replaced by the cloud item.', fix: 'Nothing to do. To undo, restore it from the Recycle Bin in the local Content Editor.' });
-      if (current.decision === 'skip') issues.push({ type: 'conflict-kept', severity: 'warning', path: '/sitecore/content/Acme/Acme Global/Home/Data', id: '1d6b613eab204e3593ba36035851233c', detail: 'The local item was kept, so the cloud item and everything under it were not pushed.', fix: 'Sync again and choose "Replace local with cloud".' });
-      if (!dryRun) issues.push({ type: 'orphan', severity: 'warning', path: '/sitecore/content/Acme/Acme Global/Home/Products/Data/Quick Links', id: '2370c00c3e4d4f2fb6e6d6752dbdaf7e', templateId: 'af8c3de5068c4bc4b17890e29168da29', items: 2, detail: "Not synced (with 1 item(s) under it): its template af8c3de5… doesn't exist in the cloud environment, so the item is orphaned there and SCS can't push it.", fix: 'In the cloud Content Editor, search for af8c3de5068c4bc4b17890e29168da29. If nothing is found, change this item\'s template or delete the item, then sync again.' });
+      if (current.decision === 'replace') issues.push({ type: 'conflict-replaced', severity: 'info', path: '/sitecore/content/Acme/Acme Global/Home/Data', id: '1d6b613eab204e3593ba36035851233c', detail: 'Replaced the local item (different ID) with the cloud one.', fix: 'Undo: restore it from the local Recycle Bin.', more: 'local ID 4051b8523e4d4f2fb6e6d6752dbd0001' });
+      if (current.decision === 'skip') issues.push({ type: 'conflict-kept', severity: 'warning', path: '/sitecore/content/Acme/Acme Global/Home/Data', id: '1d6b613eab204e3593ba36035851233c', detail: 'Kept the local item (different ID); the cloud version was not pushed.', fix: 'Sync again and choose Replace to get it.', more: 'local ID 4051b8523e4d4f2fb6e6d6752dbd0001' });
+      if (!dryRun) issues.push({ type: 'orphan', severity: 'warning', path: '/sitecore/content/Acme/Acme Global/Home/Products/Data/Quick Links', id: '2370c00c3e4d4f2fb6e6d6752dbdaf7e', templateId: 'af8c3de5068c4bc4b17890e29168da29', items: 2, detail: "Its template is missing in the cloud, so it can't be pushed (with 1 below).", fix: 'Change its template or delete it in the cloud.' });
       const report = { at: new Date().toISOString(), status: 'completed', source: profile.source, target: profile.target, dryRun, mode: 'full', profile: profile.name, counts: { pulledFiles: files, includes: current.plan.includes.length, alreadyLocal: 9, skippedItems: issues.filter((i) => i.severity === 'warning').reduce((a, i) => a + (i.items || 1), 0), conflicts: current.decision ? 1 : 0 }, issues };
       emit({ type: 'report', report });
       emit({ type: 'done', pulled: files });

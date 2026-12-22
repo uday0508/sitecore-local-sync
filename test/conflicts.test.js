@@ -405,7 +405,7 @@ test('every sync produces a report listing skipped items with a fix; also saved 
   assert.equal(orphan.templateId, 'af8c3de5068c4bc4b17890e29168da29');
   assert.equal(orphan.id, G(82).replace(/-/g, ''));
   assert.equal(orphan.items, 2, 'Quick Links + AboutUs');
-  assert.match(orphan.more, /af8c3de5068c4bc4b17890e29168da29/);
+  assert.equal(orphan.templateId, 'af8c3de5068c4bc4b17890e29168da29');
   assert.equal(rep.counts.skippedItems, 2);
   assert.deepEqual(loadLastReport(s.dir).issues.map((i) => i.type), rep.issues.map((i) => i.type));
   assert.ok(s.events.some((e) => e.type === 'report'));

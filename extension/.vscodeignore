@@ -2,7 +2,9 @@
 !dist/extension.js
 !dist/mcp.js
 !dist/ui/**
-!media/**
+!media/*.png
+!media/*.svg
+!media/screenshots/**
 !package.json
 !README.md
 !CHANGELOG.md
