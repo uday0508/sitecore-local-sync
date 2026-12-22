@@ -57,6 +57,7 @@
     saveReport: call('report:save'),
     doctor: call('doctor:run'),
     startLogin: call('login:start'),
+    preflight: call('preflight:run'),
     resolveConflicts: call('sync:resolve'),
     onEvent: on('sync:event'),
     onConflicts: on('sync:conflicts'),

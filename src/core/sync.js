@@ -1,6 +1,7 @@
 'use strict';
 
 const { loginCommand } = require('./cliForm');
+const { probeHost } = require('./preflight');
 
 const fs = require('fs');
 const path = require('path');
@@ -206,7 +207,7 @@ async function planSync(client, profile, { mode = 'full', projectRoot, since, lo
  */
 async function executeSync(project, profile, planned, {
   onEvent = () => {}, signal, dotnet, skipPush = false, allowRemoteTarget = false, client = null,
-  onConflict, onConflicts, skipPreflight = false, maxRepairs = 25, localClient = null,
+  onConflict, onConflicts, skipPreflight = false, maxRepairs = 25, localClient = null, fetchLocal = null,
 } = {}) {
   const emit = (e) => onEvent({ at: new Date().toISOString(), ...e });
   const log = (message, level = 'info') => emit({ type: 'log', message, level });
@@ -275,10 +276,21 @@ async function executeSync(project, profile, planned, {
     if (recent.length > 600) recent = recent.slice(-300);
     log(line, kind === 'err' ? 'warn' : kind === 'cmd' ? 'cmd' : 'info');
   };
+  // While a CLI run is silent, ask the side it talks to whether it still answers:
+  // the local CM for anything with "-n <target>", the cloud environment otherwise.
+  const probeFor = (args) => {
+    const n = args.indexOf('-n');
+    const name = n >= 0 ? args[n + 1] : null;
+    const ep = name && resolveEndpoint(project.userJson, name);
+    if (!ep || !ep.host) return null;
+    const local = isLocalHost(ep.host);
+    const fetchImpl = local ? (fetchLocal || (localClient && localClient.fetch) || fetch) : fetch;
+    return { label: local ? `the local CM (${String(ep.host).replace(/^https?:\/\//, '')})` : `the cloud environment (${String(ep.host).replace(/^https?:\/\//, '')})`, check: async () => (await probeHost(ep.host, fetchImpl, 15000)).ok };
+  };
   const run = async (w, args) => {
     pushTokensInto(project, w);
     recent = [];
-    try { await runCli(args, { cwd: w.dir, dotnet, onLine: cliLine, signal }); }
+    try { await runCli(args, { cwd: w.dir, dotnet, onLine: cliLine, signal, probe: probeFor(args) }); }
     finally { try { syncTokensBack(project, w); } catch { /* best effort */ } }
   };
   const explain = (e, stage) => {

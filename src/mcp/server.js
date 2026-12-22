@@ -18,8 +18,9 @@ const { listProfiles } = require('../core/profiles');
 const { createSourceClient, createLocalClient, planSync, executeSync } = require('../core/sync');
 const { runHealthCheck, formatChecks } = require('../core/doctor');
 const { loadLastReport } = require('../core/report');
+const { preflightLocal, preflightError } = require('../core/preflight');
 
-const VERSION = '0.21.0';
+const VERSION = '0.22.0';
 const SCOPE = z.enum(['SingleItem', 'ItemAndChildren', 'ItemAndDescendants']);
 const ITEMS = z.array(z.object({
   path: z.string().describe('Sitecore item path, e.g. /sitecore/content/Acme/Home/Products'),
@@ -44,6 +45,7 @@ function createDevSyncMcpServer({ projectRoot, fetchLocal = fetch, fetchImpl = f
     plan: factories.planSync || planSync,
     sync: factories.executeSync || executeSync,
     doctor: factories.runHealthCheck || runHealthCheck,
+    preflight: factories.preflightLocal || preflightLocal,
   };
   const server = new McpServer({ name: 'devsync', version: VERSION }, {
     instructions: 'DevSync syncs SitecoreAI cloud content to the developer\'s local Docker CM with Sitecore CLI serialization, including the templates, renderings, datasources, media and parent folders the items need. Use devsync_status first to see the project, environments and profiles. Use devsync_browse to find item paths, devsync_preview to show what a sync would bring, and devsync_sync_to_local to run it. If something fails, run devsync_check_setup. It never writes to cloud environments.',
@@ -66,7 +68,7 @@ function createDevSyncMcpServer({ projectRoot, fetchLocal = fetch, fetchImpl = f
     if (!ep) throw new Error(name ? `"${name}" is not a local CM endpoint. DevSync's MCP tools only write to a local CM. Local endpoints: ${local.map((e) => e.name).join(', ') || 'none'}.` : 'No local CM endpoint in .sitecore/user.json.');
     return ep.name;
   };
-  async function profileFor(p, client, { items, source, target, includeMedia = true, name = 'MCP sync' }) {
+  async function profileFor(p, client, { items, source, target, includeMedia = false, name = 'MCP sync' }) {
     const resolved = await client.resolvePaths(items.map((i) => i.path));
     const missing = items.filter((i) => !resolved.get(i.path));
     if (missing.length) throw new Error(`Not found in ${source}: ${missing.map((i) => i.path).join(', ')}. Use devsync_browse to find the right path.`);
@@ -149,7 +151,7 @@ function createDevSyncMcpServer({ projectRoot, fetchLocal = fetch, fetchImpl = f
     description: 'Shows what syncing these items would bring to the local CM: the items plus their templates, renderings, datasources, media and parent folders. Changes nothing.',
     inputSchema: {
       items: ITEMS, source: z.string().optional(), target: z.string().optional(),
-      includeMedia: z.boolean().default(true).describe('Include the images and files the items use'),
+      includeMedia: z.boolean().default(false).describe('Also bring the images and files the items use (off by default, like in the app)'),
     },
     annotations: { readOnlyHint: true, openWorldHint: true },
   }, async ({ items, source, target, includeMedia }) => {
@@ -168,7 +170,7 @@ function createDevSyncMcpServer({ projectRoot, fetchLocal = fetch, fetchImpl = f
     description: 'Pulls the items (and everything they need) from a cloud environment and pushes them into the LOCAL CM. Never writes to the cloud. Local items at the same path with a different ID are kept unless onConflict is "replace" (then they go to the local Recycle Bin first). Can take several minutes.',
     inputSchema: {
       items: ITEMS, source: z.string().optional(), target: z.string().optional().describe('Local CM endpoint (default: the first one)'),
-      includeMedia: z.boolean().default(true),
+      includeMedia: z.boolean().default(false),
       onConflict: z.enum(['skip', 'replace']).default('skip'),
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
@@ -179,12 +181,14 @@ function createDevSyncMcpServer({ projectRoot, fetchLocal = fetch, fetchImpl = f
     try {
       const p = project();
       const src = pickSource(p, source); const tgt = pickTarget(p, target);
+      const problems = await make.preflight({ project: p, target: tgt, fetchLocal });
+      if (problems.length) throw preflightError(problems); // e.g. Docker stopped: say so before pulling
       const client = make.source(p, src, auth, { fetchImpl });
       const localClient = make.local(p, tgt, { fetchImpl: fetchLocal });
       const profile = await profileFor(p, client, { items, source: src, target: tgt, includeMedia });
       const planned = await make.plan(client, profile, { projectRoot: p.root, localClient, log: (m) => log.push(m) });
       const r = await make.sync(p, profile, planned, {
-        client, localClient, dotnet, onConflict,
+        client, localClient, dotnet, onConflict, fetchLocal,
         onEvent: (e) => { if (e.type === 'log' && e.level !== 'cmd') log.push(e.message); },
       });
       return text(`Done: ${r.pulled} item file(s) synced from ${src} to ${tgt}.\n${summarizeReport(r.report)}`, { pulled: r.pulled, status: r.report && r.report.status });

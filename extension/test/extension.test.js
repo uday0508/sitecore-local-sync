@@ -41,7 +41,7 @@ function setup({ local = baseLocal(), listSites } = {}) {
     extensionPath: path.join(__dirname, '..'),
     workspaceState: memento(), globalState: memento(),
     secrets: { _m: new Map(), async get(k) { return this._m.get(k); }, async store(k, v) { this._m.set(k, v); } },
-    devsyncFactories: { createSourceClient: () => client, createLocalClient: () => sim.api },
+    devsyncFactories: { createSourceClient: () => client, createLocalClient: () => sim.api, preflightLocal: async () => [] },
   };
   const api = ext.activate(context);
   // Act as the webview page: send a request, await its reply.

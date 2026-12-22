@@ -135,6 +135,7 @@
     getCreds: () => okr(null),
     cloudProjects: async () => { await wait(300); return okr({ projects: [{ id: 'p1', name: 'Acme' }], org: { name: 'Acme Corp' } }); },
     cloudEnvironments: async () => { await wait(300); return okr({ environments: [{ id: 'e1', name: 'prod', host: 'xmc-acme-prod.sitecorecloud.io', isProd: true }, { id: 'e2', name: 'uat', host: 'xmc-acme-uat.sitecorecloud.io' }], sourceInOtherOrg: null }); },
+    preflight: async () => okr({ problems: [] }),
     startLogin: async () => okr({ login: 'dotnet sitecore cloud login', logout: 'dotnet sitecore cloud logout', opened: false }),
     connectEnvironment: () => okr(project()),
     connect: async () => { await wait(500); return { ok: true, data: { sites: [{ name: 'Acme Global', rootPath: '/sitecore/content/Acme/Acme Global' }, { name: 'Acme India', rootPath: '/sitecore/content/Acme/Acme India' }], endpoint: 'demo' } }; },

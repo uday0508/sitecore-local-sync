@@ -71,15 +71,21 @@
           <span class="switch-text"><b>Only what changed since last sync</b><small id="lastSyncText">Run a full sync once first.</small></span>
         </label>
         <label class="switch">
-          <input type="checkbox" id="includeMedia" checked />
+          <input type="checkbox" id="includeMedia" />
           <span class="track"></span>
-          <span class="switch-text"><b>Include media</b><small>Images and files the pages use. Turn off for a faster sync of large sites; images then show as missing locally.</small></span>
+          <span class="switch-text"><b>Include media</b><small>Images and files the pages use. Off by default for a faster sync; images then show as missing locally.</small></span>
         </label>
         <label class="switch" id="maskSwitch">
           <input type="checkbox" id="maskOn" />
           <span class="track"></span>
           <span class="switch-text"><b>Mask personal data</b><small>Blanks fields like Email and Phone and scrubs email addresses before content reaches your machine.</small></span>
         </label>
+
+        <div class="notice warn hidden" id="localWarn">
+          <div id="localWarnMsg"></div>
+          <div class="hint" id="localWarnFix"></div>
+          <div class="row"><button type="button" class="link" id="localWarnAgain">Check again</button><button type="button" class="link" id="localWarnDoctor">Check setup</button></div>
+        </div>
 
         <div class="sync-actions">
           <button class="btn primary big full" id="syncBtn" title="Brings everything the selected items need: templates, renderings, datasources, media and parent folders. Nothing on your machine is deleted without asking.">Sync to local</button>

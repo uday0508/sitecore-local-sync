@@ -108,7 +108,16 @@ function killTree(child) {
   }
 }
 
-function runCliOnce(args, { cwd, dotnet = process.env.DEVSYNC_DOTNET || 'dotnet', onLine = () => {}, signal, idleMs = CLI_IDLE_MS } = {}) {
+/*
+ * Silence watchdog. A CLI run that prints nothing for idleMs is checked, not killed blindly:
+ * with a `probe` ({ label, check: async () => boolean }) DevSync asks whether the other side
+ * (the local CM for a push, the cloud for a pull) still answers. If it does, the run keeps going
+ * (large media items can take a while), up to maxIdleMs of total silence. If it doesn't, the run
+ * stops at once with the reason.
+ */
+const CLI_MAX_IDLE_MS = Number(process.env.DEVSYNC_CLI_MAX_IDLE_MS) || 45 * 60 * 1000;
+
+function runCliOnce(args, { cwd, dotnet = process.env.DEVSYNC_DOTNET || 'dotnet', onLine = () => {}, signal, idleMs = CLI_IDLE_MS, maxIdleMs = CLI_MAX_IDLE_MS, probe = null } = {}) {
   return new Promise((resolve, reject) => {
     if (signal && signal.aborted) return reject(new CancelledError());
     onLine(`> ${dotnet} ${args.join(' ')}`, 'cmd');
@@ -125,13 +134,34 @@ function runCliOnce(args, { cwd, dotnet = process.env.DEVSYNC_DOTNET || 'dotnet'
     let stop = null; // the error to report once the process is gone
     const finish = (fn, v) => { if (settled) return; settled = true; clearInterval(watch); if (signal) signal.removeEventListener('abort', onAbort); fn(v); };
     let lastOutput = Date.now();
-    const watch = setInterval(() => {
-      if (Date.now() - lastOutput < idleMs) return;
-      const err = new Error(`"${args.slice(0, 3).join(' ')}" printed nothing for ${Math.round(idleMs / 60000)} minute(s) and was stopped. Check that the local CM and the cloud environment are reachable, and that your Sitecore CLI login is still valid (${loginCommand(cwd)}).`);
+    let silentSince = Date.now();
+    let probing = false;
+    const name = `"${args.slice(0, 3).join(' ')}"`;
+    const mins = (ms) => Math.max(1, Math.round(ms / 60000));
+    const stopWith = (message) => {
+      const err = new Error(message);
       err.idle = true;
       stop = err;
       killTree(child);
       setTimeout(() => finish(reject, err), 5000).unref(); // in case "close" never comes
+    };
+    const watch = setInterval(async () => {
+      if (probing || settled || stop || Date.now() - lastOutput < idleMs) return;
+      const silent = Date.now() - silentSince;
+      if (probe && silent < maxIdleMs) {
+        probing = true;
+        let alive = false;
+        try { alive = await probe.check(); } catch { alive = false; }
+        probing = false;
+        if (settled || stop) return;
+        if (alive) {
+          lastOutput = Date.now(); // keep waiting, and check again after another idle period
+          onLine(`DevSync: no output from ${name} for ${mins(silent)} minute(s), but ${probe.label} still answers, so it is still working. Waiting (stops after ${mins(maxIdleMs)} minutes of silence).`, 'info');
+          return;
+        }
+        return stopWith(`${probe.label[0].toUpperCase()}${probe.label.slice(1)} stopped answering while ${name} was running (no output for ${mins(silent)} minute(s)), so it was stopped.${/local CM/.test(probe.label) ? ' Check that Docker and your containers are still running (./up.ps1), then sync again.' : ` Check your internet connection or VPN, and that your Sitecore CLI login is still valid (${loginCommand(cwd)}).`}`);
+      }
+      return stopWith(`${name} printed nothing for ${mins(silent)} minute(s) and was stopped. Check that the local CM and the cloud environment are reachable, and that your Sitecore CLI login is still valid (${loginCommand(cwd)}).`);
     }, Math.min(5000, idleMs));
     const onAbort = () => {
       stop = new CancelledError();
@@ -142,7 +172,7 @@ function runCliOnce(args, { cwd, dotnet = process.env.DEVSYNC_DOTNET || 'dotnet'
     const pipe = (stream, kind) => {
       let buf = '';
       stream.on('data', (d) => {
-        lastOutput = Date.now();
+        lastOutput = Date.now(); silentSince = lastOutput;
         buf += d.toString();
         const parts = buf.split(/\r?\n/);
         buf = parts.pop();

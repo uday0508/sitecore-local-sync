@@ -25,6 +25,7 @@ const { listProfiles } = require('../src/core/profiles');
 const { createSourceClient, createLocalClient, planSync, executeSync } = require('../src/core/sync');
 const { executeCopy, isCloudTarget } = require('../src/core/copy');
 const { runHealthCheck, formatChecks } = require('../src/core/doctor');
+const { preflightLocal, preflightError } = require('../src/core/preflight');
 const { createLocalFetch } = require('../src/core/localFetch');
 
 const localFetch = createLocalFetch({ getConfiguredCa: () => process.env.DEVSYNC_LOCAL_CA || '' });
@@ -84,6 +85,10 @@ async function main() {
       if (e.type === 'log') console.log(e.level === 'cmd' ? `\n${e.message}` : `  ${e.message}`);
       if (e.type === 'step') console.log(`[${e.id}] ${e.status}${e.detail ? `: ${e.detail}` : ''}`);
     };
+    if (!copy && !a['dry-run']) {
+      const problems = await preflightLocal({ project, target: profile.target, fetchLocal: localFetch });
+      if (problems.length) throw preflightError(problems);
+    }
     if (copy) {
       // Writing to a cloud environment needs the target named back, exactly.
       if (a.confirm !== profile.target) throw new Error(`"${profile.target}" is a cloud environment. To copy into it, add --confirm ${profile.target}`);

@@ -23,7 +23,7 @@ Save the selection as a profile, and next time flip **"Only what changed since l
 - **AI agents (MCP server)**: Copilot agent mode, Cursor and Claude can check the setup, browse content, preview and sync to your local CM. See [AI agents](#ai-agents-mcp-server).
 - **Resizable panels**: drag the separators between panels (double-click to reset). Sizes are remembered.
 
-- **Include media** (on by default): turn it off to sync pages without the images and files they use. Faster for large sites; the report says how many media items were left out. Media you select yourself is always synced.
+- **Include media** (off by default): turn it on to also sync the images and files the pages use. Off keeps syncs fast; the report says how many media items were left out. Media you select yourself is always synced.
 - **Clones** sync with their versions and links: DevSync pushes clones without their clone link first (Sitecore saves items in its own order, and a clone saved before its source fails), then links them again once every source exists locally. Missing sources are pulled from the cloud. A clone whose source no longer exists in the cloud is synced as a regular item and listed in the report.
 - **Self-repairing push**: if SCS validation rejects the prepared item files, DevSync runs `sitecore ser validate --fix` and pushes again; files it still rejects are skipped and reported. Brief local CM outages are retried automatically.
 
@@ -187,6 +187,11 @@ Set `DEVSYNC_CLIENT_ID` / `DEVSYNC_CLIENT_SECRET` to use an automation client. O
 The local CM's development certificate is trusted from the OS certificate store or mkcert's `rootCA.pem`; set `DEVSYNC_LOCAL_CA` to add another file.
 
 ## Troubleshooting
+
+- **The Sync button shows "Your local CM is not answering"**: DevSync checks the local CM right after you connect and before every sync, and names the cause (Docker not running, containers not started, CM still starting, untrusted certificate, or an endpoint without `--allow-write true`) with the fix.
+- **Not an Organization Admin and no sites listed**: fixed. The Authoring API only lists sites for admins, so DevSync finds them in the content tree instead.
+- **Environments disappeared from user.json after logging in**: DevSync puts back endpoints a CLI login dropped (it keeps a copy in its own data folder), and they use the new login.
+- **"printed nothing for N minutes"**: DevSync only stops a silent CLI run when the CM it talks to stopped answering; otherwise it waits up to 45 minutes (`DEVSYNC_CLI_MAX_IDLE_MS`).
 
 - **"Connected · 0 site(s)"**: your Sitecore CLI login belongs to one organization (picked in the browser when you are a member of several). An environment of another organization still connects, but shows no content. DevSync explains this in the connection dialog and offers **Log in to the right organization**, which runs the CLI logout and login so you can pick the organization. **Load my projects** shows which organization your login is for.
 - **Newer Sitecore CLI without "cloud"** (`dotnet sitecore login` instead of `dotnet sitecore cloud login`): both forms are supported. DevSync detects which one your project's CLI understands and uses it everywhere; **Check setup** shows which.

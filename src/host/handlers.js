@@ -31,6 +31,9 @@ const { cliSessionProvider } = require('../core/auth');
 const { projectDataDir, migrateLegacy, removeLegacy } = require('../core/paths');
 const { toHtml, toCsv, loadLastReport } = require('../core/report');
 const { runHealthCheck } = require('../core/doctor');
+const { preflightLocal, preflightError } = require('../core/preflight');
+const { guardUserJson } = require('../core/userJsonGuard');
+const { decodeClaims } = require('../core/orgs');
 const { executeCopy, isCloudTarget, looksLikeProduction } = require('../core/copy');
 
 const SETTINGS_ALLOWED = ['lastSource', 'lastTarget', 'authMode', 'lastProfile', 'autoConnect', 'layout'];
@@ -50,6 +53,8 @@ function createHost(platform, factories = {}) {
     source: factories.createSourceClient || createSourceClient,
     local: factories.createLocalClient || createLocalClient,
     copy: factories.executeCopy || executeCopy,
+    // Fast "is the local CM ready?" check. Needs a fetch that trusts the local certificate.
+    preflight: factories.preflightLocal || (platform.fetchLocal ? preflightLocal : null),
     doctor: factories.runHealthCheck || runHealthCheck,
   };
   const session = { project: null, client: null, sourceName: null, sourceAuth: null, orgHosts: [], abort: null, planned: null, plannedFor: null, running: null };
@@ -109,6 +114,12 @@ function createHost(platform, factories = {}) {
     return { kind: 'no-sites', mismatch, org, envKey, contentItems, message, fix, loginCommand: login, logoutCommand: logout };
   }
 
+  async function checkLocalReady(target) {
+    if (!make.preflight || isCloudTarget(session.project, target)) return;
+    const problems = await make.preflight({ project: session.project, target, fetchLocal: platform.fetchLocal || fetch });
+    if (problems.length) throw preflightError(problems);
+  }
+
   const localClientFor = (target) => make.local(session.project, target, { fetchImpl: platform.fetchLocal });
   // For a cloud target ("Copy to environment") the target's read-only Authoring client plays the
   // part of the local CM in planning: items it already has with the same ID are left out.
@@ -118,6 +129,7 @@ function createHost(platform, factories = {}) {
   };
   const cliLog = (line, kind) => platform.send('sync:event', { type: 'log', level: kind === 'err' ? 'warn' : kind === 'cmd' ? 'cmd' : 'info', message: line, at: new Date().toISOString() });
 
+  function takeRestored() { const r = session.restoredEndpoints || []; session.restoredEndpoints = []; return r; }
   function projectInfo() {
     const p = session.project;
     const legacy = migrateLegacy(p.root); // older versions wrote <project>/.devsync
@@ -125,12 +137,33 @@ function createHost(platform, factories = {}) {
       legacy: legacy.found ? { path: legacy.path, bytes: legacy.bytes } : null,
       lastReport: loadLastReport(p.root),
       loginCommand: loginCommand(p.root),
+      loginId: loginId(p),
+      restoredEndpoints: takeRestored(),
       root: p.root, endpoints: p.endpoints.map((e) => (e.kind === 'cloud' ? { ...e, looksProd: looksLikeProduction(e.name, e.host) } : e)), hasUserJson: p.hasUserJson, hasToolManifest: p.hasToolManifest,
       profiles: listProfiles(p.root).map((pr) => ({ ...pr, lastSyncAt: getLastSync(p.root, pr.name) })),
     };
   }
+  // Every (re)load first checks whether a CLI login dropped endpoints from user.json, and puts
+  // them back (see userJsonGuard.js). The names restored are reported to the UI once.
+  function load(root) {
+    let g = { restored: [] };
+    try { g = guardUserJson(root); } catch { /* user.json unreadable: loadProject reports it */ }
+    if (g.restored.length) session.restoredEndpoints = [...new Set([...(session.restoredEndpoints || []), ...g.restored])];
+    return loadProject(root);
+  }
+  // Who is logged in (stable across token refreshes): the UI reconnects when this changes.
+  function loginId(p) {
+    try {
+      const uj = p.userJson && p.userJson.endpoints ? p.userJson.endpoints : {};
+      const key = Object.keys(uj).find((k) => /^(xmcloud|sitecoreai|cloud)$/i.test(k) && uj[k].accessToken);
+      if (!key) return null;
+      const c = decodeClaims(uj[key].accessToken);
+      const org = Object.keys(c).find((k) => /org(anization)?_?id$/i.test(k));
+      return c.sub ? `${c.sub}|${org ? c[org] : ''}` : null;
+    } catch { return null; }
+  }
   function openProject(root) {
-    session.project = loadProject(root);
+    session.project = load(root);
     session.client = null; session.sourceName = null; session.planned = null;
     platform.settings.set({ lastProject: session.project.root });
     return projectInfo();
@@ -159,7 +192,7 @@ function createHost(platform, factories = {}) {
       return openProject(root);
     },
     'project:open': async ({ root }) => { notWhileRunning(); return openProject(root); },
-    'project:reload': async () => { notWhileRunning(); session.project = loadProject(needProject()); return projectInfo(); },
+    'project:reload': async () => { notWhileRunning(); session.project = load(needProject()); return projectInfo(); },
     'project:removeLegacy': async () => { notWhileRunning(); removeLegacy(needProject()); return true; },
 
     'creds:get': async ({ endpoint }) => {
@@ -171,7 +204,7 @@ function createHost(platform, factories = {}) {
     'source:connect': async ({ source, auth = { mode: 'cli' }, remember }) => {
       needProject();
       notWhileRunning();
-      session.project = loadProject(session.project.root); // pick up a fresh CLI login
+      session.project = load(session.project.root); // pick up a fresh CLI login
       try {
         const client = make.source(session.project, source, auth);
         const sites = await client.listSites();
@@ -214,7 +247,7 @@ function createHost(platform, factories = {}) {
     'env:connect': async ({ environmentId }) => {
       notWhileRunning();
       await withLogin(() => connectEnvironment(needProject(), environmentId, { onLine: cliLog, dotnet: platform.dotnet }));
-      session.project = loadProject(session.project.root);
+      session.project = load(session.project.root);
       return projectInfo();
     },
 
@@ -231,6 +264,8 @@ function createHost(platform, factories = {}) {
       const send = (message) => platform.send('sync:event', { type: 'log', level: 'info', message, at: new Date().toISOString() });
       const localClient = targetClientFor(profile.target);
       session.planned = null;
+      // Before minutes of planning and pulling: is the local CM up and writable?
+      await checkLocalReady(profile.target);
       return exclusive('plan', [session.client, localClient], async (signal) => {
         const planned = await planSync(session.client, profile, { mode, projectRoot: session.project.root, log: send, localClient, signal });
         session.planned = planned;
@@ -263,11 +298,13 @@ function createHost(platform, factories = {}) {
           onEvent: (e) => platform.send('sync:event', e),
         }).then((r) => ({ ...r, pulled: r.copied, copy: true })));
       }
+      if (!dryRun) await checkLocalReady(profile.target); // the plan may be old: Docker can stop in between
       const localClient = localClientFor(profile.target);
       return exclusive('sync', [session.client, localClient], (signal) => executeSync(session.project, profile, session.planned, {
         client: session.client,
         localClient,
         dotnet: platform.dotnet,
+        fetchLocal: platform.fetchLocal,
         skipPush: !!dryRun, signal,
         onConflicts: (conflicts) => new Promise((resolve) => {
           pendingConflict = (answer) => {
@@ -286,10 +323,17 @@ function createHost(platform, factories = {}) {
 
     'sync:cancel': async () => cancel(),
 
+    // Is the local CM up? Called after connecting, so a stopped Docker shows up straight away.
+    'preflight:run': async ({ target } = {}) => {
+      needProject();
+      if (!make.preflight || !target || isCloudTarget(session.project, target)) return { problems: [] };
+      return { problems: await make.preflight({ project: session.project, target, fetchLocal: platform.fetchLocal || fetch }) };
+    },
+
     // "Check setup": read-only, so it may run next to a sync.
     'doctor:run': async ({ source, target } = {}) => {
       const root = needProject();
-      if (!session.running) session.project = loadProject(root); // pick up a fresh login or endpoint
+      if (!session.running) session.project = load(root); // pick up a fresh login or endpoint
       const project = session.project;
       const locals = project.endpoints.filter((e) => e.kind === 'local');
       const tgt = (locals.find((e) => e.name === target) || locals[0] || {}).name;

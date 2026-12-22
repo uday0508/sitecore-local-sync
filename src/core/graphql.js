@@ -79,9 +79,48 @@ class AuthoringClient {
     return json.data;
   }
 
+  /**
+   * The sites in this environment. The Authoring API's "sites" query only answers for
+   * Organization Admins/Owners; for everyone else it comes back empty or refused. Then the sites
+   * are found in the content tree instead, which shows each user what they may read:
+   * /sitecore/content/<tenant>/<site> (SXA), tenant folders one level deeper, or plain site roots.
+   */
   async listSites() {
-    const data = await this.query('query { sites { name rootPath rootItem { itemId } } }');
-    return (data.sites || []).map((s) => ({ name: s.name, rootPath: s.rootPath, rootId: normId(s.rootItem && s.rootItem.itemId) }));
+    let sites = [];
+    try {
+      const data = await this.query('query { sites { name rootPath rootItem { itemId } } }');
+      sites = (data.sites || []).map((s) => ({ name: s.name, rootPath: s.rootPath, rootId: normId(s.rootItem && s.rootItem.itemId) }));
+    } catch (e) {
+      // Only a refusal of the "sites" query itself (a GraphQL error or 403) means "not allowed to
+      // list sites": everything else (wrong host, network, expired login) is a real problem.
+      if (!e.graphqlErrors && !/\(403\)/.test(e.message)) throw e;
+      sites = [];
+    }
+    if (sites.length) return sites;
+    return this.sitesFromTree();
+  }
+
+  async sitesFromTree() {
+    const TENANT = /tenant/i;
+    const FOLDER = /folder/i;
+    const SITE = /site/i;
+    const found = [];
+    const add = (n) => { if (!found.some((f) => f.rootId === n.id)) found.push({ name: n.name, rootPath: n.path, rootId: normId(n.id), fromTree: true }); };
+    const children = async (path) => { try { const n = await this.getItemWithChildren({ path }); return (n && n.children) || []; } catch { return []; } };
+    const top = await children('/sitecore/content');
+    for (const a of top) {
+      const t = (a.template || '');
+      if (SITE.test(t) && !TENANT.test(t) && !FOLDER.test(t)) { add(a); continue; }
+      if (!TENANT.test(t) && !FOLDER.test(t)) continue; // a plain item, not a tenant: not a site container
+      for (const b of await children(a.path)) {
+        const tb = b.template || '';
+        if (SITE.test(tb) && !FOLDER.test(tb) && !TENANT.test(tb)) add(b);
+        else if (TENANT.test(tb) || FOLDER.test(tb)) {
+          for (const c of await children(b.path)) { const tc = c.template || ''; if (SITE.test(tc) && !FOLDER.test(tc) && !TENANT.test(tc)) add(c); }
+        }
+      }
+    }
+    return found;
   }
 
   _nodeFields() {

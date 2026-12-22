@@ -22,7 +22,7 @@ async function connect(extra = {}) {
   const sim = scsSim({ cloud: items, local: local() });
   const server = createDevSyncMcpServer({
     projectRoot: dir, dotnet: sim.dotnet,
-    factories: { createSourceClient: () => fakeClient(items), createLocalClient: () => sim.api, ...extra },
+    factories: { createSourceClient: () => fakeClient(items), createLocalClient: () => sim.api, preflightLocal: async () => [], ...extra },
   });
   const [a, b] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: 'test', version: '1' });
@@ -58,7 +58,7 @@ test('status, browse and preview', async () => {
 
 test('syncs to the local CM, and refuses a cloud target', async () => {
   const { callText, sim } = await connect();
-  const r = await callText('devsync_sync_to_local', { items: [{ path: '/sitecore/content/Tenant/Site/Home' }] });
+  const r = await callText('devsync_sync_to_local', { items: [{ path: '/sitecore/content/Tenant/Site/Home' }], includeMedia: true });
   assert.ok(!r.isError, r.text);
   assert.match(r.text, /synced from prod to local/);
   assert.ok(sim.at('/sitecore/content/Tenant/Site/Home/Data/Text 1'));
@@ -74,4 +74,12 @@ test('check setup reports through the tool', async () => {
   const r = await callText('devsync_check_setup');
   assert.match(r.text, /✖ Docker: Docker is not running\.\n {4}Fix: Start Docker Desktop\./);
   assert.equal(r.structuredContent.healthy, false);
+});
+
+test('a stopped local CM is reported before anything is pulled', async () => {
+  const { callText, sim } = await connect({ preflightLocal: async () => [{ id: 'cm-down', message: 'Your local CM (https://xmcloudcm.localhost) is not answering. Docker is not running.', fix: 'Start Docker Desktop.' }] });
+  const r = await callText('devsync_sync_to_local', { items: [{ path: '/sitecore/content/Tenant/Site/Home' }] });
+  assert.equal(r.isError, true);
+  assert.match(r.text, /Docker is not running\. Start Docker Desktop\./);
+  assert.ok(!sim.at('/sitecore/content/Tenant/Site/Home'), 'nothing synced');
 });

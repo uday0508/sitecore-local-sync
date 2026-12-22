@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.2
+
+- **Include media is off by default** (faster syncs). Saved profiles keep their own setting.
+- **Sites for every user, not only Organization Admins.** The Authoring API's site list only answers for admins; DevSync now finds the sites in the content tree when it isn't allowed, so users with access to a site see it.
+- **Local CM problems show up front.** Right after connecting (and before every sync), DevSync checks that the local CM answers and that the local endpoint allows writes. When it doesn't, the reason and the fix appear next to the Sync button: Docker not installed or not running, containers not started, CM still starting or unhealthy, untrusted certificate, endpoint without `--allow-write`. A sync no longer pulls for minutes and then fails at the push.
+- **Environments survive a re-login.** If the Sitecore CLI login (or logout + login) drops endpoints from `.sitecore/user.json`, DevSync puts them back and uses the new login for them. A manual edit without a new login is left alone.
+- **The UI refreshes after a login**: environments and sites reload and DevSync reconnects, whether the login ran from DevSync, a terminal, or VS Code.
+- **"printed nothing for 10 minutes" is smarter**: while the Sitecore CLI is silent, DevSync checks whether the local CM (push) or the cloud (pull) still answers. If it does, the run continues (large media can take a while, up to 45 minutes of silence); if it doesn't, the run stops at once and says which side stopped answering.
+
 ## 0.3.1
 
 - **Newer Sitecore CLI without the "cloud" keyword** (`dotnet sitecore login`, `dotnet sitecore project list`): supported alongside the "cloud" form. DevSync finds out which one your project's CLI understands, uses it for every command, and shows the matching login command everywhere (messages, the Log in terminal, Check setup).

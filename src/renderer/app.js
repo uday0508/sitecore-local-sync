@@ -27,7 +27,7 @@ const SCOPES = [
 // ---------- helpers ----------
 async function call(fn, arg) {
   const r = await fn(arg);
-  if (!r.ok) { const e = new Error(r.error); e.cancelled = !!r.cancelled; e.report = r.report || null; throw e; }
+  if (!r.ok) { const e = new Error(r.error); e.cancelled = !!r.cancelled; e.report = r.report || null; e.code = r.code || null; throw e; }
   return r.data;
 }
 function el(tag, attrs = {}, ...kids) {
@@ -198,6 +198,7 @@ async function connect({ silent = false } = {}) {
       if ($('connDialog').open) $('connDialog').close();
     }
     renderSites(r.sites);
+    checkLocal(); // don't wait: a stopped Docker shows up next to the Sync button within seconds
     await loadTreeRoot(r.sites.length === 1 ? r.sites[0].rootPath : '/sitecore/content');
   } catch (e) {
     state.connected = false;
@@ -206,6 +207,41 @@ async function connect({ silent = false } = {}) {
     if (silent) { $('connDialog').showModal(); }
   } finally { $('connectBtn').disabled = false; }
 }
+// ---------- is the local CM up? ----------
+async function checkLocal() {
+  const box = $('localWarn');
+  if (!state.project || !$('target').value || isCopy()) { box.classList.add('hidden'); return []; }
+  try {
+    const r = await call(api.preflight, { target: $('target').value });
+    const problems = r.problems || [];
+    box.classList.toggle('hidden', !problems.length);
+    if (problems.length) {
+      $('localWarnMsg').textContent = problems.map((p) => p.message).join(' ');
+      $('localWarnFix').textContent = problems.map((p) => p.fix).filter(Boolean).join(' ');
+    }
+    return problems;
+  } catch { box.classList.add('hidden'); return []; }
+}
+
+// ---------- after a CLI login (user.json changed): reload environments, reconnect ----------
+let lastRefresh = 0;
+async function refreshAfterLogin(force = false) {
+  if (!state.project || state.busy || Date.now() - lastRefresh < 3000) return;
+  lastRefresh = Date.now();
+  let info;
+  try { info = await call(api.reloadProject); } catch { return; }
+  const names = (p) => (p.endpoints || []).map((e) => `${e.name}|${e.host}`).sort().join(',');
+  const restored = info.restoredEndpoints || [];
+  const loginChanged = (info.loginId || null) !== (state.project.loginId || null);
+  const changed = loginChanged || names(info) !== names(state.project) || restored.length;
+  if (restored.length) toast(`The Sitecore login removed ${restored.join(', ')} from user.json. DevSync put ${restored.length === 1 ? 'it' : 'them'} back.`, 'ok');
+  const empty = !$('noSites').classList.contains('hidden');
+  if (!changed && !force && !empty && state.connected) { state.project = { ...state.project, ...info, lastReport: state.project.lastReport }; return; }
+  const wasConnected = state.connected;
+  applyProject(info);
+  if ($('source').value && (wasConnected || force || loginChanged || empty)) await connect({ silent: true });
+}
+
 function renderNoSites(d) {
   $('noSites').classList.toggle('hidden', !d);
   if (!d) return;
@@ -587,6 +623,7 @@ async function openDoctor() {
 }
 
 function fail(e) {
+  if (e.code === 'PREFLIGHT') checkLocal(); // show the problem and its fix next to the Sync button
   if (e.cancelled) {
     const running = $('steps').querySelector('li.running, li.waiting');
     if (running) { running.className = 'skipped'; running.querySelector('small')?.remove(); running.append(el('small', {}, 'cancelled')); }
@@ -780,9 +817,14 @@ function wire() {
   $('connPill').addEventListener('click', () => $('connDialog').showModal());
   $('authMode').addEventListener('click', (e) => { const m = e.target.dataset && e.target.dataset.mode; if (m) setAuthMode(m); });
   $('source').addEventListener('change', () => { state.connected = false; renderConn(); setStatus(''); loadRememberedCreds(); });
-  $('target').addEventListener('change', () => { saveSettings({ lastTarget: $('target').value }); state.planned = null; renderConn(); renderMode(); });
+  $('target').addEventListener('change', () => { saveSettings({ lastTarget: $('target').value }); state.planned = null; renderConn(); renderMode(); if (state.connected) checkLocal(); });
   $('doctorBtn').addEventListener('click', openDoctor);
   $('reloginBtn').addEventListener('click', startRelogin);
+  $('localWarnAgain').addEventListener('click', checkLocal);
+  $('localWarnDoctor').addEventListener('click', openDoctor);
+  // Coming back to DevSync (e.g. after logging in in a terminal): pick up a changed login.
+  window.addEventListener('focus', () => refreshAfterLogin(false));
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshAfterLogin(false); });
   $('doctorLink').addEventListener('click', openDoctor);
   $('doctorAgain').addEventListener('click', openDoctor);
   $('connectBtn').addEventListener('click', () => connect());
@@ -814,9 +856,8 @@ async function externalCommand(cmd) {
   if (!cmd || typeof cmd !== 'object') return;
   await started;
   if (cmd.type === 'reconnect') {
-    // After a new CLI login (user.json changed). "force": the old connection saw nothing (0 sites).
-    const empty = !$('noSites').classList.contains('hidden');
-    if (state.project && !state.busy && (!state.connected || empty || cmd.force) && $('source').value) await connect({ silent: true });
+    // After a CLI login (user.json changed): reload the environments, then reconnect.
+    if (state.project && !state.busy) { lastRefresh = 0; await refreshAfterLogin(!!cmd.force || !state.connected); }
     return;
   }
   if (cmd.type === 'doctor') { await openDoctor(); return; }
