@@ -66,7 +66,7 @@ function checkProject(project) {
 async function checkCli(cli, root) {
   let out;
   try { out = await cli(['sitecore', '--version']); } catch (e) {
-    return [result('cli', 'Sitecore CLI', 'fail', `The Sitecore CLI didn't run (${firstLine(e.output || e.message)}).`, 'Run "dotnet tool restore" in the project folder. Install the .NET SDK if "dotnet" itself is missing.'),
+    return [result('cli', 'Sitecore CLI', 'fail', `The Sitecore CLI didn't run (${firstLine(e.output || e.message)}).`, 'Run "dotnet tool restore" in the project folder.'),
       result('plugins', 'CLI plugins', 'skip', 'Skipped: the Sitecore CLI is not available.')];
   }
   const version = (/(\d+\.\d+\.\d+)/.exec(out) || [])[1] || 'unknown';
@@ -78,11 +78,11 @@ async function checkCli(cli, root) {
   }
   const formNote = form === 'plain' ? ' · commands without "cloud" (dotnet sitecore login)' : form === 'cloud' ? ' · "cloud" commands (dotnet sitecore cloud login)' : '';
   const cliCheck = major && major < 6
-    ? result('cli', 'Sitecore CLI', 'warn', `Version ${version}${formNote}. SitecoreAI tooling expects version 6 or later.`, 'Run "dotnet tool update sitecore.cli", then "dotnet sitecore plugin init --overwrite".')
+    ? result('cli', 'Sitecore CLI', 'warn', `Version ${version}${formNote}; 6 or later is expected.`, 'Run "dotnet tool update sitecore.cli", then "dotnet sitecore plugin init --overwrite".')
     : result('cli', 'Sitecore CLI', 'ok', `Version ${version}${formNote}`);
   let plugins;
   try { plugins = await cli(['sitecore', 'plugin', 'list']); } catch (e) {
-    return [cliCheck, result('plugins', 'CLI plugins', 'warn', `Couldn't list plugins (${firstLine(e.output || e.message)}).`, 'Run "dotnet sitecore plugin list" in the project folder to see what is wrong.')];
+    return [cliCheck, result('plugins', 'CLI plugins', 'warn', `Couldn't list plugins (${firstLine(e.output || e.message)}).`, 'Run "dotnet sitecore plugin list" to see why.')];
   }
   const need = [['Serialization', /Extensibility\.Serialization/i], ['XM Cloud', /Extensibility\.(XMCloud|SitecoreAI)/i]].filter(([, re]) => !re.test(plugins)).map(([n]) => n);
   return [cliCheck, need.length
@@ -93,7 +93,7 @@ async function checkCli(cli, root) {
 async function checkLogin(project, source, fetchImpl) {
   const cloud = project.endpoints.filter((e) => e.kind === 'cloud');
   const name = (source && cloud.find((e) => e.name === source)) ? source : (cloud[0] && cloud[0].name);
-  if (!name) return result('login', 'Cloud login', 'warn', 'No cloud environment is connected in .sitecore/user.json.', 'Open the connection settings and use "Add cloud environment".');
+  if (!name) return result('login', 'Cloud login', 'warn', 'No cloud environment connected.', 'Use "Add cloud environment" in the connection settings.');
   try {
     const ep = resolveEndpoint(project.userJson, name);
     const org = tokenOrg(await cliSessionProvider({ endpoint: ep, fetchImpl }).getToken());
@@ -113,19 +113,19 @@ async function checkLogin(project, source, fetchImpl) {
 async function checkDocker(exec, now) {
   const ps = await exec('docker', ['ps', '--format', '{{.Names}}\t{{.Image}}\t{{.Status}}']);
   if (ps.missing) {
-    return [result('docker', 'Docker', 'fail', 'Docker is not installed, or "docker" is not on the PATH.', 'Install Docker Desktop (Windows containers) and restart DevSync.'),
+    return [result('docker', 'Docker', 'fail', 'Docker not found.', 'Install Docker Desktop, then restart DevSync.'),
       result('base-image', 'CM base image', 'skip', 'Skipped: Docker is not available.')];
   }
   if (ps.code !== 0) {
     const why = firstLine(ps.stderr || ps.stdout) || 'no answer';
-    return [result('docker', 'Docker', 'fail', `Docker is not running (${why}).`, 'Start Docker Desktop, switch it to Windows containers, then start your containers with ./up.ps1.'),
+    return [result('docker', 'Docker', 'fail', 'Docker is not running.', 'Start Docker Desktop (Windows containers), then run ./up.ps1.'),
       result('base-image', 'CM base image', 'skip', 'Skipped: Docker is not running.')];
   }
   const rows = ps.stdout.split(/\r?\n/).filter(Boolean).map((l) => { const [name, image, status] = l.split('\t'); return { name, image, status }; });
   const cm = rows.find((r) => CM_IMAGE.test(r.image || '')) || rows.find((r) => CM_NAME.test(r.name || ''));
   const docker = cm
-    ? result('docker', 'Docker', 'ok', `CM container "${cm.name}" is running (${cm.status})`)
-    : result('docker', 'Docker', 'fail', rows.length ? `Docker is running, but no CM container is (${rows.length} other container(s)).` : 'Docker is running, but no containers are.', 'Start your local environment with ./up.ps1 (or "docker compose up -d") in the project folder.');
+    ? result('docker', 'Docker', 'ok', `${cm.name} is running`)
+    : result('docker', 'Docker', 'fail', 'No CM container is running.', 'Run ./up.ps1 in the project folder.');
   return [docker, await checkBaseImage(exec, cm, now)];
 }
 
@@ -146,31 +146,31 @@ async function checkBaseImage(exec, cm, now) {
   if (!pick) return result('base-image', 'CM base image', 'skip', 'No Sitecore CM base image found on this machine.');
   const days = Math.floor((now - pick.created) / 86400000);
   const tag = pick.ref.split(':').pop();
-  if (days <= STALE_DAYS) return result('base-image', 'CM base image', 'ok', `${pick.ref} · ${days} day(s) old`);
+  if (days <= STALE_DAYS) return result('base-image', 'CM base image', 'ok', `${tag || pick.ref} · ${days === 1 ? '1 day' : days + ' days'} old`);
   return result('base-image', 'CM base image', 'warn',
-    `${pick.ref} is ${days} days old (tag ${tag}). Cloud environments get the newest base image on every deployment, so your local CM can behave differently from the cloud.`,
-    'Pull the newest images and restart: run ./up.ps1 (it fetches the latest base image), or "docker compose pull" then "docker compose up -d".');
+    `${days} days old (${tag}); the cloud runs the newest one.`,
+    'Run "docker compose pull", then ./up.ps1.');
 }
 
 async function checkLocalCm(project, target, fetchLocal, localClient) {
   const ep = target && resolveEndpoint(project.userJson, target);
-  if (!ep || !ep.host) return result('local-cm', 'Local CM', 'fail', 'No local CM endpoint in .sitecore/user.json.', 'Run "dotnet sitecore connect --ref xmcloud --cm https://xmcloudcm.localhost --allow-write true -n local" in the project folder.');
+  if (!ep || !ep.host) return result('local-cm', 'Local CM', 'fail', 'No local CM endpoint.', 'Run "dotnet sitecore connect --ref xmcloud --cm https://xmcloudcm.localhost --allow-write true -n local" in the project folder.');
   if (!isLocalHost(ep.host)) return result('local-cm', 'Local CM', 'skip', `"${target}" is a cloud environment, not a local CM.`);
   const base = /^https?:\/\//i.test(ep.host) ? ep.host.replace(/\/+$/, '') : `https://${ep.host}`;
   let res;
   try { res = await fetchLocal(`${base}/healthz/live`, { method: 'GET', signal: AbortSignal.timeout(15000) }); } catch (e) {
     const cert = e.code === 'LOCAL_CERT_UNTRUSTED' || /certificate|CERT_|SELF_SIGNED/i.test(`${e.code} ${e.message} ${e.cause && e.cause.code}`);
     return cert
-      ? result('local-cm', 'Local CM', 'fail', `${base} uses a certificate this computer doesn't trust.`, 'Run "mkcert -install" once (the local containers use mkcert certificates). In VS Code you can also point the "devsync.localCaCertificate" setting at the rootCA.pem file.')
-      : result('local-cm', 'Local CM', 'fail', `${base} did not answer (${(e.cause && e.cause.code) || e.message}).`, 'Start the containers with ./up.ps1 and wait until the CM is healthy, then check again.');
+      ? result('local-cm', 'Local CM', 'fail', `${base} uses a certificate this computer doesn't trust.`, 'Run "mkcert -install" once.')
+      : result('local-cm', 'Local CM', 'fail', `${base} did not answer.`, 'Run ./up.ps1, wait for the CM, then check again.');
   }
-  if (res.status >= 500) return result('local-cm', 'Local CM', 'warn', `${base} answers with HTTP ${res.status}. It may still be starting.`, 'Wait a minute and check again. If it stays like this, look at the CM container log ("docker compose logs cm").');
+  if (res.status >= 500) return result('local-cm', 'Local CM', 'warn', `${base} returns HTTP ${res.status}; it may still be starting.`, 'Wait a minute. If it stays, run "docker compose logs cm".');
   if (!localClient) return result('local-cm', 'Local CM', 'ok', `${base} answers`);
   try {
     const sites = await localClient.listSites();
-    return result('local-cm', 'Local CM', 'ok', `${base} answers · Authoring API works (${sites.length} site(s))`);
+    return result('local-cm', 'Local CM', 'ok', `${base} answers · Authoring API works (${sites.length} site${sites.length === 1 ? '' : 's'})`);
   } catch (e) {
-    return result('local-cm', 'Local CM', 'warn', `${base} answers, but its Authoring API failed: ${firstLine(e.message)}`, `Make sure you are logged in ("${loginCommand(project.root)}") and the local endpoint was connected with --allow-write true.`);
+    return result('local-cm', 'Local CM', 'warn', `Authoring API failed: ${firstLine(e.message)}`, `Run "${loginCommand(project.root)}"; the local endpoint needs --allow-write true.`);
   }
 }
 

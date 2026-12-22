@@ -1,4 +1,5 @@
 'use strict';
+const logins = [];
 
 // Activates the BUNDLED extension (dist/extension.js) against a fake 'vscode' module and plays the
 // webview's side of the conversation: the same messages bridge.js sends. The UI itself is covered by
@@ -41,7 +42,7 @@ function setup({ local = baseLocal(), listSites } = {}) {
     extensionPath: path.join(__dirname, '..'),
     workspaceState: memento(), globalState: memento(),
     secrets: { _m: new Map(), async get(k) { return this._m.get(k); }, async store(k, v) { this._m.set(k, v); } },
-    devsyncFactories: { createSourceClient: () => client, createLocalClient: () => sim.api, preflightLocal: async () => [] },
+    devsyncFactories: { createSourceClient: () => client, createLocalClient: () => sim.api, preflightLocal: async () => [], runLogin: async (root, o) => { logins.push({ root, switchOrg: o.switchOrg }); o.onPrompt({ code: 'QZRC-ZXBF', url: 'https://auth.sitecorecloud.io/activate?user_code=QZRC-ZXBF' }); } },
   };
   const api = ext.activate(context);
   // Act as the webview page: send a request, await its reply.
@@ -197,28 +198,21 @@ test('Page Builder links: validated, matched to a connected environment, confirm
   } finally { t.restore(); }
 });
 
-test('expired CLI login: "Log in" runs the login in a terminal, and the panel reconnects when user.json changes', async () => {
-  let expired = true;
-  const t = setup({ listSites: async () => {
-    if (expired) { const e = new Error('Your Sitecore CLI login has expired. Run "dotnet sitecore cloud login" in the project folder, then connect again.'); e.code = 'LOGIN_EXPIRED'; throw e; }
-    return [{ name: 'Site', rootPath: '/sitecore/content/Tenant/Site', rootId: G(2) }];
-  } });
+test('expired CLI login: with the panel hidden, "Log in" opens the panel and starts the login there; user.json changes reconnect', async () => {
+  const t = setup({ listSites: async () => { const e = new Error('Your Sitecore CLI login has expired. Run "dotnet sitecore cloud login" in the project folder, then connect again.'); e.code = 'LOGIN_EXPIRED'; throw e; } });
   try {
     await t.cmd('devsync.open');
     t.fake.shown.panels.at(-1).fromPage({ kind: 'ready' });
     await t.request('project:last');
     t.fake.answer('Log in');
     const r = await t.request('source:connect', { source: 'prod' });
-    assert.equal(r.ok, false);
     assert.equal(r.code, 'LOGIN_EXPIRED');
-    for (let i = 0; i < 100 && !t.fake.shown.terminals.length; i++) await new Promise((res) => setTimeout(res, 10));
-    const term = t.fake.shown.terminals[0];
-    assert.equal(term.cwd, t.root);
-    assert.deepEqual(term.sent, ['dotnet sitecore cloud login']);
-    expired = false;
+    for (let i = 0; i < 100 && !t.pushes('ui:command').length; i++) await new Promise((res) => setTimeout(res, 10));
+    assert.deepEqual(t.pushes('ui:command')[0], { type: 'login' });
+    assert.equal((t.fake.shown.terminals || []).length, 0, 'no terminal any more');
     t.fake.vscode._watchers[0].fire();
-    for (let i = 0; i < 300 && !t.pushes('ui:command').length; i++) await new Promise((res) => setTimeout(res, 10));
-    assert.deepEqual(t.pushes('ui:command')[0], { type: 'reconnect' });
+    for (let i = 0; i < 300 && t.pushes('ui:command').length < 2; i++) await new Promise((res) => setTimeout(res, 10));
+    assert.equal(t.pushes('ui:command')[1].type, 'reconnect');
   } finally { t.restore(); }
 });
 
@@ -287,19 +281,17 @@ test('Check setup opens DevSync and runs the checks; the MCP server is offered t
   } finally { t.restore(); }
 });
 
-test('"Log in to the right organization" runs logout then login in the terminal', async () => {
+test('login runs inside DevSync in the project folder (no terminal)', async () => {
   const t = setup();
   try {
+    logins.length = 0;
     await t.cmd('devsync.open');
     t.fake.shown.panels.at(-1).fromPage({ kind: 'ready' });
     await t.request('project:last');
-    const r = await t.request('login:start');
+    const r = await t.request('login:start', { switchOrg: true });
     assert.equal(r.ok, true);
-    assert.equal(r.data.opened, true);
-    const term = t.fake.shown.terminals.at(-1);
-    assert.equal(term.cwd, t.root);
-    assert.equal(term.sent.length, 2);
-    assert.match(term.sent[0], /^dotnet sitecore (cloud )?logout$/);
-    assert.match(term.sent[1], /^dotnet sitecore (cloud )?login$/);
+    await new Promise((res) => setTimeout(res, 30));
+    assert.deepEqual(logins, [{ root: t.root, switchOrg: true }]);
+    assert.equal((t.fake.shown.terminals || []).length, 0);
   } finally { t.restore(); }
 });

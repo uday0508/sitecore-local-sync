@@ -1,4 +1,5 @@
 'use strict';
+const { runLogin, parseLoginLine } = require('../src/core/login');
 
 // Newer Sitecore CLI releases dropped the "cloud" keyword. And a CLI login for the wrong
 // organization connects but shows "0 site(s)". Both are handled here.
@@ -93,7 +94,7 @@ test('organization helpers', () => {
   assert.equal(orgMismatch(HONDA, {}), null, 'nothing to compare');
 });
 
-function hostWith(sites, platformExtra = {}) {
+function hostWith(sites, platformExtra = {}, factoriesExtra = {}) {
   return createHost({ settings: { get: () => ({}), set: (x) => x }, secrets: { get: async () => null, set: async () => {} }, send: () => {}, ...platformExtra }, {
     createSourceClient: (p, name) => ({
       endpoint: `${HONDA}/sitecore/api/authoring/graphql/v1/`,
@@ -102,6 +103,7 @@ function hostWith(sites, platformExtra = {}) {
       getItemWithChildren: async () => ({ path: '/sitecore/content', children: [] }),
       name,
     }),
+    ...factoriesExtra,
   });
 }
 
@@ -114,26 +116,72 @@ test('"Connected · 0 site(s)" explains the organization mismatch and offers the
   const d = r.data.diagnosis;
   assert.equal(d.mismatch, true);
   assert.equal(d.envKey, 'hondamotorc');
-  assert.match(d.message, /Your CLI login is for "BizTech Nosys", and "dev" looks like it belongs to a different organization \(hondamotorc…\)/);
-  assert.match(d.fix, /logout", then ".*login"/);
-  const login = await host.handle('login:start');
-  assert.equal(login.ok, true);
-  assert.equal(login.data.opened, false, 'no terminal on this platform: the commands are shown');
-  assert.match(login.data.login, /login$/);
+  assert.equal(d.title, 'No sites visible in dev');
+  assert.equal(d.detail, "You're logged in to BizTech Nosys; dev belongs to a different one.");
+  assert.match(d.fix, /pick the organization that owns dev/);
 
   const ok = await hostWith([{ name: 'a', rootPath: '/sitecore/content/a' }]).handle('project:open', { root });
   assert.equal(ok.ok, true);
 });
 
-test('a platform with a terminal runs logout + login there', async () => {
+const tick = () => new Promise((r) => setTimeout(r, 20));
+
+test('login runs in the project folder; the UI gets the code, then "done", without a terminal', async () => {
   const root = project();
-  let ran = null;
-  const host = hostWith([], { startLogin: async (r, cmds) => { ran = { r, ...cmds }; return true; } });
+  const events = []; let ran = null;
+  const host = hostWith([], { send: (ch, p) => { if (p && p.type === 'login') events.push(p); } }, {
+    runLogin: async (r, o) => { ran = { r, switchOrg: o.switchOrg }; o.onPrompt({ code: 'QZRC-ZXBF', url: 'https://auth.sitecorecloud.io/activate?user_code=QZRC-ZXBF' }); },
+  });
   await host.handle('project:open', { root });
-  const res = await host.handle('login:start');
-  assert.equal(res.data.opened, true);
-  assert.equal(ran.r, root);
-  assert.match(ran.logout, /logout$/);
+  const res = await host.handle('login:start', { switchOrg: true });
+  assert.equal(res.ok, true); assert.equal(res.data.started, true);
+  await tick();
+  assert.deepEqual(ran, { r: root, switchOrg: true });
+  assert.deepEqual(events.map((e) => e.state), ['starting', 'waiting', 'done']);
+  assert.equal(events[1].code, 'QZRC-ZXBF');
+});
+
+test('a failed or cancelled login is reported, and a second click while waiting does not start another', async () => {
+  const root = project();
+  const events = []; let starts = 0;
+  const host = hostWith([], { send: (ch, p) => { if (p && p.type === 'login') events.push(p); } }, {
+    runLogin: (r, o) => { starts++; return new Promise((_res, rej) => o.signal.addEventListener('abort', () => { const e = new Error('Cancelled'); e.name = 'CancelledError'; rej(e); })); },
+  });
+  await host.handle('project:open', { root });
+  await host.handle('login:start');
+  const again = await host.handle('login:start');
+  assert.equal(again.data.running, true); assert.equal(starts, 1);
+  await host.handle('login:cancel'); await tick();
+  assert.equal(events.at(-1).state, 'cancelled');
+
+  const failing = hostWith([], { send: (ch, p) => { if (p && p.type === 'login') events.push(p); } }, { runLogin: async () => { throw new Error("Login didn't finish: expired_token"); } });
+  await failing.handle('project:open', { root });
+  await failing.handle('login:start'); await tick();
+  assert.deepEqual([events.at(-1).state, events.at(-1).message], ['failed', "Login didn't finish: expired_token"]);
+});
+
+test('runLogin: logout first when switching organization, picks up the device code, explains failures', async () => {
+  const calls = []; const prompts = [];
+  const run = async (args, o) => {
+    calls.push({ args: args.join(' '), cwd: o.cwd, idle: o.idleMs });
+    if (args.includes('login')) { o.onLine('[DeviceLogin] User Code : wbqr-bfnw', 'out'); o.onLine('[DeviceLogin] Authentication url : https://auth.sitecorecloud.io/activate?user_code=WBQR-BFNW', 'out'); o.onLine('[DeviceLogin] Authorization pending. Waiting.', 'out'); }
+  };
+  await runLogin('/p', { switchOrg: true, run, onPrompt: (p) => prompts.push(p) });
+  assert.deepEqual(calls.map((c) => c.args.replace(/^sitecore (cloud )?/, '')), ['logout', 'login']);
+  assert.ok(calls.every((c) => c.cwd === '/p' && c.idle >= 15 * 60 * 1000));
+  assert.deepEqual(prompts.at(-1), { code: 'WBQR-BFNW', url: 'https://auth.sitecorecloud.io/activate?user_code=WBQR-BFNW' });
+
+  const bad = async (args, o) => { o.onLine('[DeviceLogin] Error: expired_token', 'err'); throw new Error('exit 1'); };
+  await assert.rejects(runLogin('/p', { run: bad }), /Login didn't finish: Error: expired_token/);
+  assert.deepEqual(parseLoginLine('see https://example.com'), {});
+});
+
+test('login:open only opens Sitecore sign-in pages', async () => {
+  const opened = [];
+  const host = hostWith([], { openExternal: async (u) => opened.push(u) });
+  assert.equal((await host.handle('login:open', { url: 'https://auth.sitecorecloud.io/activate?user_code=X' })).ok, true);
+  assert.equal((await host.handle('login:open', { url: 'https://evil.example/x' })).ok, false);
+  assert.deepEqual(opened, ['https://auth.sitecorecloud.io/activate?user_code=X']);
 });
 
 test('Check setup flags a login for another organization', async () => {

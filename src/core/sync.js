@@ -1,4 +1,5 @@
 'use strict';
+const nOf = (n, w, pl) => `${n} ${n === 1 ? w : (pl || w + 's')}`;
 
 const { loginCommand } = require('./cliForm');
 const { probeHost } = require('./preflight');
@@ -121,8 +122,9 @@ async function pruneAlreadyLocal(client, localClient, plan, log) {
   return { dropped };
 }
 
-/** Media library items referenced by pages are pulled unless the profile says { dependencies: { media: false } }. */
-function includesMedia(profile) { return !(profile && profile.dependencies && profile.dependencies.media === false); }
+/** Media library items referenced by pages are pulled only when the profile says { dependencies: { media: true } }. */
+// Media is synced only when switched on ("Include media"). Profiles without the setting get no media.
+function includesMedia(profile) { return !!(profile && profile.dependencies && profile.dependencies.media === true); }
 
 async function planSync(client, profile, { mode = 'full', projectRoot, since, log: logOut = () => {}, localClient = null, signal = null } = {}) {
   if (signal) { client.signal = signal; if (localClient) localClient.signal = signal; }
@@ -237,12 +239,12 @@ async function executeSync(project, profile, planned, {
         for (const d of del.deleted) {
           throwIfAborted(signal);
           const extra = d.items > 1 ? ` (with ${d.items - 1} item(s) under it)` : '';
-          if (!api) { issues.push({ type: 'deleted-in-cloud-manual', severity: 'warning', path: d.path, id: d.id, items: d.items, detail: `Deleted in the cloud since the last sync${extra}, but still on your machine.`, fix: `Delete item ${d.id} in your local Content Editor.` }); continue; }
+          if (!api) { issues.push({ type: 'deleted-in-cloud-manual', severity: 'warning', path: d.path, id: d.id, items: d.items, detail: `Deleted in the cloud${extra}; still local.`, fix: 'Delete it in the local Content Editor.' }); continue; }
           const local = await api.resolveIds([d.id]);
           if (!local.get(d.id)) continue;
           await api.deleteItem(d.id);
           log(`Deleted in the cloud: moved local ${d.path}${extra} to the local Recycle Bin.`);
-          issues.push({ type: 'deleted-in-cloud', severity: 'info', path: d.path, id: d.id, items: d.items, detail: `Deleted in the cloud since the last sync${extra}, so it was moved to your local Recycle Bin.`, fix: 'Nothing to do. To keep it, restore it from the Recycle Bin in the local Content Editor.' });
+          issues.push({ type: 'deleted-in-cloud', severity: 'info', path: d.path, id: d.id, items: d.items, detail: `Deleted in the cloud${extra}; moved to the local Recycle Bin.`, fix: 'To keep it, restore it from the Recycle Bin.' });
         }
         const manifest = loadManifest(project.root, profile.name);
         if (manifest) saveManifest(project.root, profile.name || 'Quick sync', mergeAfterDelta(manifest, { deletedAll: del.deletedAll || [], changed: [], moved: del.moved || [] }, profile.selections));
@@ -314,7 +316,7 @@ async function executeSync(project, profile, planned, {
       const list = conflicts.map((c) => `  ${c.path} (local ${c.localId}, cloud ${c.cloudId})`).join('\n');
       throw new Error(`Local items have the same path as cloud items but different IDs:\n${list}\nChoose how to handle them (replace or skip) and sync again.`);
     }
-    step('check', 'waiting', `${conflicts.length} conflict(s): waiting for your choice`);
+    step('check', 'waiting', `${nOf(conflicts.length, 'conflict')}: waiting for your choice`);
     const answer = await onConflicts(conflicts);
     const decision = answer && answer.decision;
     if (decision !== 'replace' && decision !== 'skip') throw new CancelledError('Cancelled. Nothing was pushed to the local CM.');
@@ -332,7 +334,7 @@ async function executeSync(project, profile, planned, {
     catch (e) {
       if (isCancelled(e)) throw e;
       warn(`Could not use the local CM's Authoring API (${e.message}). Falling back to serialization-only checks.`);
-      issue({ type: 'notice', severity: 'info', path: '', detail: `The local CM's API could not be reached (${e.message}), so conflicts and duplicates were handled through serialization only.`, fix: 'Check that https://xmcloudcm.localhost/sitecore opens without a certificate warning, and run "dotnet sitecore cloud login".' });
+      issue({ type: 'notice', severity: 'info', path: '', detail: `Local CM API not reachable, so conflicts were handled by serialization only.`, fix: 'Run Check setup.', more: e.message });
     }
     return localApi || null;
   };
@@ -344,7 +346,7 @@ async function executeSync(project, profile, planned, {
     if (decision === 'skip') {
       const r = skipInWorkspace(ws, conflicts);
       warn(`Skipped ${conflicts.length} conflicting path(s) (${r.removedFiles} cloud item(s) not pushed). Your local versions were kept: ${conflicts.map((c) => c.path).join(', ')}`);
-      for (const c of conflicts) issue({ type: 'conflict-kept', path: c.path, id: c.localId, items: c.cloudItems, detail: `Local item ${c.localId} has the same path as cloud item ${c.cloudId}. The local item was kept, so the cloud item and everything under it were not pushed.`, fix: 'Sync again and choose "Replace local with cloud" to get the cloud version.' });
+      for (const c of conflicts) issue({ type: 'conflict-kept', path: c.path, id: c.localId, items: c.cloudItems, detail: 'Kept the local item (different ID); the cloud version was not pushed.', fix: 'Sync again and choose Replace to get it.', more: `local ID ${c.localId}` });
       return;
     }
     // Replace. Back up the local subtrees first (best effort: duplicates can make SCS refuse).
@@ -367,7 +369,7 @@ async function executeSync(project, profile, planned, {
       for (const c of conflicts) {
         await api.deleteItem(c.localId);
         log(`Moved local ${c.path} (${c.localId}) and its children to the local Recycle Bin.`);
-        issue({ type: 'conflict-replaced', severity: 'info', path: c.path, id: c.localId, items: c.localItems, detail: `Local item ${c.localId} (same path as cloud item ${c.cloudId}) was moved to the local Recycle Bin and replaced by the cloud item.`, fix: 'Nothing to do. To undo, restore it from the Recycle Bin in the local Content Editor.' });
+        issue({ type: 'conflict-replaced', severity: 'info', path: c.path, id: c.localId, items: c.localItems, detail: 'Replaced the local item (different ID) with the cloud one.', fix: 'Undo: restore it from the local Recycle Bin.', more: `local ID ${c.localId}` });
       }
       return;
     }
@@ -388,7 +390,7 @@ async function executeSync(project, profile, planned, {
       }
     }
     log(`Removed ${conflicts.length} conflicting local item(s) so the cloud versions can be pushed.`);
-    for (const c of conflicts) issue({ type: 'conflict-replaced', severity: 'info', path: c.path, id: c.localId, items: c.localItems, detail: `Local item ${c.localId} (same path as cloud item ${c.cloudId}) was removed and replaced by the cloud item.`, fix: 'Nothing to do. A file backup is in DevSync\'s backups folder.' });
+    for (const c of conflicts) issue({ type: 'conflict-replaced', severity: 'info', path: c.path, id: c.localId, items: c.localItems, detail: 'Replaced the local item (different ID) with the cloud one.', fix: 'A backup is in DevSync\'s backups folder.', more: `local ID ${c.localId}` });
   };
 
   const wantTemplates = !!client;
@@ -401,7 +403,7 @@ async function executeSync(project, profile, planned, {
     orphans.push(...dropped);
     const byTpl = new Map();
     for (const d of dropped) byTpl.set(d.template, [...(byTpl.get(d.template) || []), d.path]);
-    for (const d of dropped) issue({ type: 'orphan', path: d.path, id: d.id, templateId: d.template, items: d.items, detail: `Not synced (with ${Math.max(0, (d.items || 1) - 1)} item(s) under it): its template ${d.template} doesn't exist in the cloud environment, so the item is orphaned there and SCS can't push it.`, fix: `In the cloud Content Editor, search for ${d.template}. If nothing is found, change this item's template or delete the item, then sync again.` });
+    for (const d of dropped) issue({ type: 'orphan', path: d.path, id: d.id, templateId: d.template, items: d.items, detail: `Its template is missing in the cloud, so it can't be pushed${(d.items || 1) > 1 ? ` (with ${d.items - 1} below)` : ''}.`, fix: 'Change its template or delete it in the cloud.', more: `template ${d.template}` });
     for (const [t, paths] of byTpl) {
       warn(`Skipped ${paths.join(', ')} (and anything under it): it uses template ${t}, which doesn't exist in the cloud environment, so the item is orphaned there. To fix: in the cloud Content Editor, search for ${t}. If nothing is found, the template was deleted, so change that item's template or delete the item.`);
     }
@@ -426,7 +428,7 @@ async function executeSync(project, profile, planned, {
     unlinked.delete(c.id);
     unlink(c, false);
     warn(`Clone ${c.path}: its source item ${braces(gone)} doesn't exist in the cloud, so it was synced as a regular item (without the clone link).`);
-    issue({ type: 'broken-clone', path: c.path, id: c.id, detail: `This item is a clone in the cloud, but its source item (${braces(gone)}) doesn't exist there. It was synced with its own field values as a regular item; values it would inherit from the missing source are not there.`, fix: `In the cloud Content Editor, open this item, turn on View > Standard fields, and fix '__Source Item' in the Advanced section (point it at the right source item, or clear it to unclone the item). Then sync again.` });
+    issue({ type: 'broken-clone', path: c.path, id: c.id, detail: 'Clone of a missing item; synced as a regular item.', fix: 'Fix its __Source Item (Standard fields > Advanced) in the cloud.', more: `source ${braces(gone)}` });
   };
   const prepareClones = async () => {
     for (let round = 0; round < 4; round++) {
@@ -461,7 +463,7 @@ async function executeSync(project, profile, planned, {
   const relinkClones = async () => {
     let list = [...unlinked.values()].filter((c) => !brokenIds.has(c.id));
     if (!list.length) return;
-    step('push', 'running', `linking ${list.length} clone(s)`);
+    step('push', 'running', `linking ${nOf(list.length, 'clone')}`);
     const notLinked = [];
     for (let round = 0; list.length && round < 10; round++) {
       const mod = { namespace: 'DevSync', items: { includes: list.map((c, i) => ({ name: `k${String(i).padStart(4, '0')}`, path: c.path, scope: 'SingleItem', allowedPushOperations: 'CreateAndUpdate' })) } };
@@ -484,7 +486,7 @@ async function executeSync(project, profile, planned, {
       }
     }
     for (const c of notLinked) {
-      issue({ type: 'clone-unlinked', path: c.path, id: c.id, detail: `Synced with its content, but the clone link could not be restored locally (${c.why}). Locally it behaves as a regular item.`, fix: 'Sync again. If it repeats, check the item\'s __Source Item in the cloud.' });
+      issue({ type: 'clone-unlinked', path: c.path, id: c.id, detail: 'Synced, but not linked as a clone locally.', fix: 'Sync again; if it repeats, check its __Source Item.', more: c.why });
     }
     if (notLinked.length) warn(`${notLinked.length} clone(s) were synced as regular items because their clone link could not be restored: ${notLinked.slice(0, 5).map((c) => c.path).join(', ')}${notLinked.length > 5 ? '…' : ''}`);
   };
@@ -515,9 +517,9 @@ async function executeSync(project, profile, planned, {
       const left = new Set(readWorkspaceItems(ws.itemsDir).map((i) => i.id));
       const gone = before.filter((i) => !left.has(i.id));
       const tops = gone.filter((g) => !gone.some((o) => o !== g && g.path.toLowerCase().startsWith(o.path.toLowerCase() + '/')));
-      for (const g of tops) issue({ type: 'invalid-file', path: g.path, id: g.id, detail: 'SCS validation removed this item\'s file (usually because its parent item wasn\'t part of the sync), so it was not synced. Your local copy was left as it is.', fix: 'Select its parent item too, then sync again.' });
+      for (const g of tops) issue({ type: 'invalid-file', path: g.path, id: g.id, detail: 'Not synced: its parent wasn\'t part of the sync.', fix: 'Select its parent too, then sync again.' });
       if (tops.length) warn(`SCS validation removed ${gone.length} item file(s) it couldn't place: ${tops.slice(0, 5).map((g) => g.path).join(', ')}${tops.length > 5 ? '…' : ''}`);
-      issue({ type: 'notice', severity: 'info', path: '', detail: 'SCS validation found problems in the prepared item files. DevSync repaired them with "sitecore ser validate --fix" and pushed again.', fix: 'Nothing to do.' });
+      issue({ type: 'notice', severity: 'info', path: '', detail: 'Repaired item files with "ser validate --fix" and retried.', fix: '' });
       return true;
     }
     if (integrityRounds === 2) {
@@ -532,7 +534,7 @@ async function executeSync(project, profile, planned, {
       const roots = [...new Set(bad.map((b) => b.path))];
       const removed = skipItems(ws, roots, ignorePathInModule);
       warn(`Left out ${roots.length} item(s) whose files SCS still rejects (${removed} file(s)): ${roots.slice(0, 5).join(', ')}${roots.length > 5 ? '…' : ''}`);
-      for (const b of bad) issue({ type: 'invalid-file', path: b.path, id: b.id, detail: 'SCS validation rejected this item\'s serialized file even after "validate --fix", so it (and anything under it) was not synced. Your local copy was left as it is.', fix: 'Sync again. If it repeats, check this item in the cloud (duplicate names, very long paths or unusual characters are the usual causes).' });
+      for (const b of bad) issue({ type: 'invalid-file', path: b.path, id: b.id, detail: 'Not synced: the Sitecore CLI rejected its file.', fix: 'Check its name and path length in the cloud.' });
       return true;
     }
     return false;
@@ -555,7 +557,7 @@ async function executeSync(project, profile, planned, {
         for (const c of cols) {
           ignorePathInModule(modulePath, c.path);
           warn(`The cloud has two items at ${c.path} (${c.ids.join(', ')}). SCS can't serialize duplicate names, so this path is skipped. Rename one of them in the cloud to sync it.`);
-          issue({ type: 'cloud-duplicate', path: c.path, id: c.ids.join(', '), detail: 'Two cloud items have this same path, which serialization can\'t handle, so this path (and everything under it) was not synced.', fix: 'In the cloud, rename or delete one of the two items, then sync again.' });
+          issue({ type: 'cloud-duplicate', path: c.path, id: c.ids.join(', '), detail: 'Two cloud items share this path; not synced.', fix: 'Rename or delete one of them in the cloud.' });
         }
         fs.rmSync(ws.itemsDir, { recursive: true, force: true });
       }
@@ -573,7 +575,7 @@ async function executeSync(project, profile, planned, {
     }
     if (skippedMedia.size) {
       log(`Media turned off: ${skippedMedia.size} referenced media item(s) were not pulled.`);
-      issue({ type: 'media-skipped', severity: 'info', path: '/sitecore/media library', detail: `Media was turned off, so ${skippedMedia.size} media item(s) referenced by the synced content were not pulled. Pages that use them show missing images locally.`, fix: 'Turn "Include media" back on and sync again when you need the images and files.' });
+      issue({ type: 'media-skipped', severity: 'info', path: '/sitecore/media library', detail: `${skippedMedia.size} media item${skippedMedia.size === 1 ? '' : 's'} not synced (Include media is off).`, fix: 'Switch on Include media when you need them.' });
     }
     if (wantTemplates) {
       step('pull', 'running', 'checking templates of every pulled item');
@@ -590,14 +592,14 @@ async function executeSync(project, profile, planned, {
         const lang = await ensureLanguages({ project, profile, client, ws, run, localClient: localApi || null });
         for (const l of lang.added) {
           log(`Adding language ${l} to your local CM (the content has ${l} versions).`);
-          issue({ type: 'language-added', severity: 'info', path: `/sitecore/system/Languages/${l}`, detail: `Your content has ${l} versions, but your local CM didn't have the ${l} language, so it was added.`, fix: 'Nothing to do.' });
+          issue({ type: 'language-added', severity: 'info', path: `/sitecore/system/Languages/${l}`, detail: `Added the ${l} language locally.`, fix: '' });
         }
-        for (const l of lang.unknown) issue({ type: 'language-check', path: `/sitecore/system/Languages/${l}`, detail: `Your content has ${l} versions. DevSync couldn't check whether your local CM has the ${l} language.`, fix: `If ${l} content doesn't show locally, add the language in the local Control Panel (Globalization > Add a new language).` });
+        for (const l of lang.unknown) issue({ type: 'language-check', path: `/sitecore/system/Languages/${l}`, detail: `Couldn't check the ${l} language locally.`, fix: 'If it doesn\'t show, add it in Control Panel > Globalization.' });
         if (lang.languages && lang.languages.size > 1) log(`Pulled content languages: ${[...lang.languages.entries()].map(([l, n]) => `${l} (${n})`).join(', ')}`);
       } catch (e) { warn(`Could not check languages (${e.message}).`); }
     }
     let pulled = countYaml(ws.itemsDir);
-    step('pull', 'done', `${pulled} item file(s)`);
+    step('pull', 'done', nOf(pulled, 'item file'));
 
     // Cloud deletions: compare with the item-ID manifest of the last successful sync.
     const manifest = loadManifest(project.root, profile.name);
@@ -651,8 +653,8 @@ async function executeSync(project, profile, planned, {
       if (conflictsFound.length && !skipPush) {
         decisionTaken = await decide(conflictsFound);
         await resolve(conflictsFound, decisionTaken);
-        step('check', 'done', `${conflictsFound.length} conflict(s): ${decisionTaken === 'replace' ? 'replaced local' : 'kept local'}`);
-      } else step('check', 'done', conflictsFound.length ? `${conflictsFound.length} conflict(s) found` : 'no conflicts');
+        step('check', 'done', `${nOf(conflictsFound.length, 'conflict')}: ${decisionTaken === 'replace' ? 'replaced local' : 'kept local'}`);
+      } else step('check', 'done', conflictsFound.length ? `${nOf(conflictsFound.length, 'conflict')} found` : 'no conflicts');
     } else step('check', 'skipped');
 
     // 5. Push to the local CM, repairing what the CM reports.
@@ -660,7 +662,7 @@ async function executeSync(project, profile, planned, {
       step('push', 'skipped', 'dry run: nothing changed locally');
       if (conflictsFound.length) warn(`Dry run: ${conflictsFound.length} conflict(s) would need a decision (replace or skip) on a real sync.`);
       for (const d of (deletions && deletions.deleted) || []) issue({ type: 'deleted-in-cloud-pending', severity: 'info', path: d.path, id: d.id, items: d.items, detail: 'Deleted in the cloud since the last sync.', fix: 'A real sync will move it to your local Recycle Bin.' });
-      for (const c of conflictsFound) issue({ type: 'conflict-pending', severity: 'info', path: c.path, id: c.localId, items: c.localItems, detail: `Local item ${c.localId} has the same path as cloud item ${c.cloudId}.`, fix: 'On a real sync you\'ll be asked to replace the local item or keep it.' });
+      for (const c of conflictsFound) issue({ type: 'conflict-pending', severity: 'info', path: c.path, id: c.localId, items: c.localItems, detail: 'Local item with a different ID at this path.', fix: 'A real sync asks whether to replace it.', more: `local ID ${c.localId}` });
     } else {
       step('push', 'running', profile.target);
       for (let attempt = 0; ; attempt++) {
@@ -722,7 +724,7 @@ async function executeSync(project, profile, planned, {
         for (const d of deletions.deleted) {
           const extra = d.items > 1 ? ` (with ${d.items - 1} item(s) under it)` : '';
           if (!api) {
-            issue({ type: 'deleted-in-cloud-manual', path: d.path, id: d.id, items: d.items, detail: `Deleted in the cloud since the last sync${extra}, but still on your machine. DevSync couldn't reach the local CM's API to remove it.`, fix: `Delete item ${d.id} in your local Content Editor.` });
+            issue({ type: 'deleted-in-cloud-manual', path: d.path, id: d.id, items: d.items, detail: `Deleted in the cloud${extra}; still local.`, fix: 'Delete it in the local Content Editor.' });
             continue;
           }
           try {
@@ -730,9 +732,9 @@ async function executeSync(project, profile, planned, {
             if (!local.get(d.id)) continue; // already gone locally
             await api.deleteItem(d.id);
             log(`Deleted in the cloud: moved local ${d.path}${extra} to the local Recycle Bin.`);
-            issue({ type: 'deleted-in-cloud', severity: 'info', path: d.path, id: d.id, items: d.items, detail: `Deleted in the cloud since the last sync${extra}, so it was moved to your local Recycle Bin.`, fix: 'Nothing to do. To keep it, restore it from the Recycle Bin in the local Content Editor.' });
+            issue({ type: 'deleted-in-cloud', severity: 'info', path: d.path, id: d.id, items: d.items, detail: `Deleted in the cloud${extra}; moved to the local Recycle Bin.`, fix: 'To keep it, restore it from the Recycle Bin.' });
           } catch (e) {
-            issue({ type: 'deleted-in-cloud-manual', path: d.path, id: d.id, items: d.items, detail: `Deleted in the cloud, but removing it locally failed (${e.message}).`, fix: `Delete item ${d.id} in your local Content Editor.` });
+            issue({ type: 'deleted-in-cloud-manual', path: d.path, id: d.id, items: d.items, detail: 'Deleted in the cloud; removing it locally failed.', fix: 'Delete it in the local Content Editor.', more: e.message });
           }
         }
         step('push', 'done');

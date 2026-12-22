@@ -67,14 +67,14 @@ async function executeCopy(project, profile, planned, { client, sourceAuth, targ
     const trees = await planToTrees(planned, { client });
     const r = await copyBetweenEnvironments({ source, target, trees, signal, onEvent: emit, ...transferOptions });
     for (const v of r.validationErrors) issues.push({ type: 'copy-validation', severity: 'warning', path: (/\/sitecore\/[^\s,;)]+/.exec(v) || [''])[0], detail: v, fix: 'Check this item in the target environment. Run the copy again after fixing the cause in the source.' });
-    if (r.items > r.transferred) issues.push({ type: 'copy-partial', severity: 'warning', path: '', detail: `${r.items - r.transferred} of ${r.items} item(s) were not written to the target.`, fix: 'Open the target in the Content Editor to check the items, then run the copy again.' });
-    if (planned.alreadyLocal) issues.push({ type: 'notice', severity: 'info', path: '', detail: `${planned.alreadyLocal} template(s), rendering(s) and folder(s) already exist in the target with the same ID, so they were not copied.`, fix: 'Nothing to do.' });
+    if (r.items > r.transferred) issues.push({ type: 'copy-partial', severity: 'warning', path: '', detail: `${r.items - r.transferred} of ${r.items} items not written to the target.`, fix: 'Check them in the target, then copy again.' });
+    if (planned.alreadyLocal) issues.push({ type: 'notice', severity: 'info', path: '', detail: `${planned.alreadyLocal} definitions and folders already in the target; left out.`, fix: '' });
     setLastSync(project.root, profile.name || 'adhoc', startedAt, { includes: planned.plan.includes.length, items: r.transferred, mode: planned.mode });
     const report = finish('completed', null, r);
     return { copied: r.transferred, exported: r.exported, report };
   } catch (e) {
     if (e.cancelled) {
-      issues.push({ type: 'notice', severity: 'warning', path: '', detail: 'The copy was cancelled. Items already imported into the target stay there.', fix: 'Run the copy again to finish it.' });
+      issues.push({ type: 'notice', severity: 'warning', path: '', detail: 'Copy cancelled. Items already imported stay in the target.', fix: 'Copy again to finish.' });
       try { e.report = finish('cancelled', e.message); } catch { /* best effort */ }
       throw e;
     }

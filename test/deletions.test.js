@@ -107,7 +107,7 @@ test('without the local API nothing is removed; the report says what to delete',
   const r = await w.sync({ api: null });
   assert.ok(w.sim.at('/sitecore/content/Tenant/Site/Home/Old Campaign'));
   const i = r.report.issues.find((x) => x.type === 'deleted-in-cloud-manual');
-  assert.match(i.fix, new RegExp(`Delete item ${G(84).replace(/-/g, '')}`));
+  assert.match(i.fix, /Delete it in the local Content Editor/); assert.equal(i.id, G(84).replace(/-/g, ''));
 });
 
 test('items outside the current selection are never removed, even if they left the cloud', async () => {

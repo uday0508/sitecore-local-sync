@@ -66,7 +66,7 @@ test('Docker missing, no CM container, CLI not restored, old base image', async 
   const m = Object.fromEntries(missing.checks.map((c) => [c.id, c]));
   assert.equal(m.project.status, 'warn'); assert.match(m.project.fix, /dotnet tool restore/);
   assert.equal(m.cli.status, 'fail'); assert.equal(m.plugins.status, 'skip');
-  assert.equal(m.docker.status, 'fail'); assert.match(m.docker.detail, /not installed/);
+  assert.equal(m.docker.status, 'fail'); assert.match(m.docker.detail, /not found/);
 
   const old = async (cmd, args) => {
     if (args[0] === 'ps') return { code: 0, stdout: 'acme-traefik-1\ttraefik:v2\tUp\n', stderr: '' };

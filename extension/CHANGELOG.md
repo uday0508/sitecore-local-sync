@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.3.6
+
+- **Login fixed: DevSync now runs the Sitecore login itself, always in the project folder.** Before, it typed the command into a reused "DevSync: Sitecore login" terminal, which could still be sitting in another project's folder. The new token then went to that project, and this one stayed expired however often you logged in.
+- **Connect with an expired login starts the login straight away.** No extra notification, no terminal. The code to confirm shows at the top of the Sync card (with Copy and **Open sign-in page**).
+- **When the login finishes, DevSync reloads the environments and reconnects by itself**, then loads the sites. If the login fails or is cancelled, the banner says so, with **Try again** and the command to run yourself.
+- "Switch organization" (no sites visible) uses the same flow, logging out first so you can pick the organization.
+- Reconnecting after user.json changes now only reacts to this project's user.json.
+
+## 0.3.5
+
+- **Searchable site picker for solutions with many sites.** Up to 5 sites stay one-click chips. With more, one search box replaces the wrapping chips: type part of a name or path, pick with the mouse or arrow keys and Enter, Esc to close. The list shows each site's path, marks the current site, and keeps "All content" at the top. The content tree keeps its full height.
+
+## 0.3.4
+
+- **Shorter, clearer messages everywhere.** Every problem is a short title plus one fix line, with the command in a chip you can copy (for example `.\up.ps1` or `mkcert -install`). Report rows, Check setup, toasts, the conflict dialog and the "no sites" notice were all rewritten.
+- **Report rows are easier to scan.** "What happened" and "How to fix" are one sentence each; IDs and raw errors move to a small grey line under the row.
+- **Less clutter in the Sync card.** Options are compact switches (descriptions in tooltips), there's one reason line under the button, and the connection pill no longer carries long suffixes.
+- Counts read naturally ("1 conflict", "18 item files") instead of "(s)".
+
+## 0.3.3
+
+- **What blocks a sync is shown at the top of the Sync card**, not below the options: local CM not answering (with the Docker reason), login expired (with **Log in again**), can't connect, no local endpoint, same source and target. Each comes with the fix and a button, and the connection pill turns amber ("local CM not ready").
+- **Buttons follow the state.** Sync and Preview are disabled until DevSync is connected, something is selected, and the local CM is ready, with the reason right under the Sync button. Dry run stays available when only the local CM is down (it only pulls).
+- **Problems clear by themselves.** While the local CM is down DevSync re-checks every 10 seconds (and when you come back to the window), so starting Docker re-enables Sync without a click. The Sitecore CLI itself is checked once per session too.
+- **Include media is off unless you switch it on**, also for profiles saved by earlier versions.
+- **Delete profile works in VS Code.** The unclear "✕" is now a **Delete** button, shown only for a saved profile, with an in-app confirmation (VS Code blocks browser confirm dialogs, which is why nothing happened). The other confirmations use the same dialog.
+
 ## 0.3.2
 
 - **Include media is off by default** (faster syncs). Saved profiles keep their own setting.

@@ -136,7 +136,14 @@
     cloudProjects: async () => { await wait(300); return okr({ projects: [{ id: 'p1', name: 'Acme' }], org: { name: 'Acme Corp' } }); },
     cloudEnvironments: async () => { await wait(300); return okr({ environments: [{ id: 'e1', name: 'prod', host: 'xmc-acme-prod.sitecorecloud.io', isProd: true }, { id: 'e2', name: 'uat', host: 'xmc-acme-uat.sitecorecloud.io' }], sourceInOtherOrg: null }); },
     preflight: async () => okr({ problems: [] }),
-    startLogin: async () => okr({ login: 'dotnet sitecore cloud login', logout: 'dotnet sitecore cloud logout', opened: false }),
+    startLogin: async () => {
+      const ev = (e) => listener && listener({ type: 'login', ...e });
+      setTimeout(() => ev({ state: 'waiting', code: 'QZRC-ZXBF', url: 'https://auth.sitecorecloud.io/activate?user_code=QZRC-ZXBF' }), 300);
+      if (!window.__demoLoginHold) setTimeout(() => ev({ state: 'done' }), 2500);
+      return okr({ login: 'dotnet sitecore cloud login', logout: 'dotnet sitecore cloud logout', started: true });
+    },
+    cancelLogin: async () => { if (listener) listener({ type: 'login', state: 'cancelled' }); return okr(true); },
+    openLoginPage: async () => okr(true),
     connectEnvironment: () => okr(project()),
     connect: async () => { await wait(500); return { ok: true, data: { sites: [{ name: 'Acme Global', rootPath: '/sitecore/content/Acme/Acme Global' }, { name: 'Acme India', rootPath: '/sitecore/content/Acme/Acme India' }], endpoint: 'demo' } }; },
     children: async ({ id: i, path }) => { await wait(120); const x = i ? byId.get(i) : byPath.get(String(path).toLowerCase()); return okr(x ? shape(x, true) : null); },

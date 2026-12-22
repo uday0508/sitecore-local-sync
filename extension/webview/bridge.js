@@ -57,6 +57,8 @@
     saveReport: call('report:save'),
     doctor: call('doctor:run'),
     startLogin: call('login:start'),
+    cancelLogin: call('login:cancel'),
+    openLoginPage: call('login:open'),
     preflight: call('preflight:run'),
     resolveConflicts: call('sync:resolve'),
     onEvent: on('sync:event'),

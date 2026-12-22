@@ -33,7 +33,7 @@ async function setup(name, { local, onConflict, profileExtra = {}, cloud = tree(
   const project = loadProject(dir);
   const sim = scsSim({ cloud, local: local || baseLocal() });
   const client = fakeClient(cloud);
-  const profile = saveProfile(dir, { name, source: 'prod', target: 'local', selections: [HOME], dependencies: {}, onConflict, ...profileExtra });
+  const profile = saveProfile(dir, { name, source: 'prod', target: 'local', selections: [HOME], dependencies: { media: true }, onConflict, ...profileExtra });
   const planned = await planSync(client, profile, { projectRoot: dir });
   const events = [];
   const go = (opts = {}) => executeSync(project, profile, planned, { client, dotnet: sim.dotnet, onEvent: (e) => events.push(e), ...opts });
@@ -405,7 +405,7 @@ test('every sync produces a report listing skipped items with a fix; also saved 
   assert.equal(orphan.templateId, 'af8c3de5068c4bc4b17890e29168da29');
   assert.equal(orphan.id, G(82).replace(/-/g, ''));
   assert.equal(orphan.items, 2, 'Quick Links + AboutUs');
-  assert.match(orphan.fix, /search for af8c3de5068c4bc4b17890e29168da29/);
+  assert.match(orphan.more, /af8c3de5068c4bc4b17890e29168da29/);
   assert.equal(rep.counts.skippedItems, 2);
   assert.deepEqual(loadLastReport(s.dir).issues.map((i) => i.type), rep.issues.map((i) => i.type));
   assert.ok(s.events.some((e) => e.type === 'report'));

@@ -17,7 +17,7 @@
  *   platform.onLoginExpired(root, err)     -> offer to log in again (optional)
  *   platform.dotnet                        -> path to dotnet (optional)
  *   platform.fetchCloud                    -> fetch() for cloud APIs (optional; default global fetch)
- *   platform.startLogin(root, commands)    -> open a terminal running the CLI logout + login (optional)
+ *   platform.openExternal(url)             -> open the Sitecore sign-in page in the browser (optional)
  */
 const fs = require('fs');
 const path = require('path');
@@ -33,6 +33,8 @@ const { toHtml, toCsv, loadLastReport } = require('../core/report');
 const { runHealthCheck } = require('../core/doctor');
 const { preflightLocal, preflightError } = require('../core/preflight');
 const { guardUserJson } = require('../core/userJsonGuard');
+const { runLogin } = require('../core/login');
+const { isCancelled } = require('../core/util');
 const { decodeClaims } = require('../core/orgs');
 const { executeCopy, isCloudTarget, looksLikeProduction } = require('../core/copy');
 
@@ -56,6 +58,7 @@ function createHost(platform, factories = {}) {
     // Fast "is the local CM ready?" check. Needs a fetch that trusts the local certificate.
     preflight: factories.preflightLocal || (platform.fetchLocal ? preflightLocal : null),
     doctor: factories.runHealthCheck || runHealthCheck,
+    login: factories.runLogin || runLogin,
   };
   const session = { project: null, client: null, sourceName: null, sourceAuth: null, orgHosts: [], abort: null, planned: null, plannedFor: null, running: null };
   let pendingConflict = null;
@@ -101,22 +104,20 @@ function createHost(platform, factories = {}) {
     const mismatch = orgMismatch(host, { orgHosts: session.orgHosts, org });
     const root = session.project.root;
     const login = loginCommand(root); const logout = logoutCommand(root);
-    const orgText = org && org.name ? `"${org.name}"` : 'another organization';
     const envKey = hostOrgKey(host);
-    const message = mismatch
-      ? `Connected, but "${source}" shows no sites. Your CLI login is for ${orgText}, and "${source}" looks like it belongs to a different organization${envKey ? ` (${envKey}…)` : ''}.`
-      : contentItems === 0 || contentItems === null
-        ? `Connected, but "${source}" shows no content to your login. This usually means you are logged in to a different organization than the one that owns "${source}"${org && org.name ? ` (you are logged in to "${org.name}")` : ''}, or your account has no access to its content.`
-        : `Connected, but "${source}" has no sites (it has ${contentItems} item(s) under /sitecore/content). Browse the content tree instead.`;
-    const fix = contentItems > 0 && !mismatch
-      ? ''
-      : `Log in again and pick the organization that owns "${source}": run "${logout}", then "${login}". If the browser doesn't ask for an organization, use a private window or switch organization in the Sitecore Cloud Portal first.`;
-    return { kind: 'no-sites', mismatch, org, envKey, contentItems, message, fix, loginCommand: login, logoutCommand: logout };
+    const loggedIn = org && org.name ? `You're logged in to ${org.name}` : "You're logged in to another organization";
+    let title; let detail; let canSwitch = true;
+    if (mismatch) { title = `No sites visible in ${source}`; detail = `${loggedIn}; ${source} belongs to a different one.`; }
+    else if (contentItems > 0) { title = `${source} has no sites`; detail = 'Browse the content tree below instead.'; canSwitch = false; }
+    else { title = `No content visible in ${source}`; detail = `${loggedIn === "You're logged in to another organization" ? 'Your login may be for another organization' : `${loggedIn}. It may not own ${source}`}, or you have no access.`; }
+    const fix = canSwitch ? `Log in again and pick the organization that owns ${source}.` : '';
+    const message = `${title}. ${detail}`;
+    return { kind: 'no-sites', mismatch, org, envKey, contentItems, title, detail, message, fix, canSwitch, loginCommand: login, logoutCommand: logout };
   }
 
   async function checkLocalReady(target) {
     if (!make.preflight || isCloudTarget(session.project, target)) return;
-    const problems = await make.preflight({ project: session.project, target, fetchLocal: platform.fetchLocal || fetch });
+    const problems = await make.preflight({ project: session.project, target, fetchLocal: platform.fetchLocal || fetch, checkCli: true, dotnet: platform.dotnet });
     if (problems.length) throw preflightError(problems);
   }
 
@@ -236,13 +237,29 @@ function createHost(platform, factories = {}) {
       const mismatch = current ? orgMismatch(current.host, { orgHosts: session.orgHosts }) : null;
       return { environments: envs, sourceInOtherOrg: mismatch ? session.sourceName : null };
     },
-    // Re-login (to pick another organization): a terminal where the platform has one, else the commands.
-    'login:start': async () => {
+    // Sitecore CLI login run by DevSync itself, in the project folder. Returns at once; progress
+    // (device code, sign-in URL, done/failed) arrives as 'login' events. switchOrg logs out first.
+    'login:start': async ({ switchOrg = false } = {}) => {
       const root = needProject();
-      await detectCloudForm(root, { dotnet: platform.dotnet }).catch(() => null);
       const commands = { logout: logoutCommand(root), login: loginCommand(root) };
-      const opened = platform.startLogin ? await platform.startLogin(root, commands) : false;
-      return { ...commands, opened: !!opened };
+      if (session.login) { platform.send('sync:event', { type: 'login', ...session.loginState }); return { ...commands, started: true, running: true }; }
+      await detectCloudForm(root, { dotnet: platform.dotnet }).catch(() => null);
+      const ac = new AbortController();
+      session.login = ac;
+      const emit = (s) => { session.loginState = s; platform.send('sync:event', { type: 'login', ...s, at: new Date().toISOString() }); };
+      emit({ state: 'starting' });
+      make.login(root, { switchOrg, dotnet: platform.dotnet, onLine: cliLog, onPrompt: (p) => emit({ state: 'waiting', ...p }), signal: ac.signal })
+        .then(() => { if (session.project && session.project.root === root) session.project = load(root); emit({ state: 'done' }); })
+        .catch((e) => emit(isCancelled(e) ? { state: 'cancelled' } : { state: 'failed', message: e.message }))
+        .finally(() => { if (session.login === ac) session.login = null; });
+      return { ...commands, started: true };
+    },
+    'login:cancel': async () => { if (session.login) session.login.abort(); return true; },
+    // Only Sitecore sign-in pages (the CLI's device-login URL).
+    'login:open': async ({ url } = {}) => {
+      if (!/^https:\/\/([a-z0-9-]+\.)*sitecorecloud\.io\//i.test(String(url || ''))) throw new Error('Not a Sitecore sign-in URL.');
+      if (platform.openExternal) await platform.openExternal(url);
+      return true;
     },
     'env:connect': async ({ environmentId }) => {
       notWhileRunning();
@@ -259,13 +276,14 @@ function createHost(platform, factories = {}) {
     'profiles:save': async ({ profile }) => { notWhileRunning(); saveProfile(needProject(), profile); return projectInfo(); },
     'profiles:delete': async ({ name }) => { notWhileRunning(); deleteProfile(needProject(), name); return projectInfo(); },
 
-    'sync:plan': async ({ profile, mode }) => {
+    'sync:plan': async ({ profile, mode, skipLocalCheck = false }) => {
       if (!session.client) throw new Error('Connect to a source environment first.');
       const send = (message) => platform.send('sync:event', { type: 'log', level: 'info', message, at: new Date().toISOString() });
       const localClient = targetClientFor(profile.target);
       session.planned = null;
-      // Before minutes of planning and pulling: is the local CM up and writable?
-      await checkLocalReady(profile.target);
+      // Before minutes of planning and pulling: is the local CM up and writable? (A dry run only
+      // pulls, so it doesn't need the local CM.)
+      if (!skipLocalCheck) await checkLocalReady(profile.target);
       return exclusive('plan', [session.client, localClient], async (signal) => {
         const planned = await planSync(session.client, profile, { mode, projectRoot: session.project.root, log: send, localClient, signal });
         session.planned = planned;
@@ -327,7 +345,7 @@ function createHost(platform, factories = {}) {
     'preflight:run': async ({ target } = {}) => {
       needProject();
       if (!make.preflight || !target || isCloudTarget(session.project, target)) return { problems: [] };
-      return { problems: await make.preflight({ project: session.project, target, fetchLocal: platform.fetchLocal || fetch }) };
+      return { problems: await make.preflight({ project: session.project, target, fetchLocal: platform.fetchLocal || fetch, checkCli: true, dotnet: platform.dotnet }) };
     },
 
     // "Check setup": read-only, so it may run next to a sync.

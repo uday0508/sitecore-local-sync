@@ -29,7 +29,7 @@
     <div class="profile-bar">
       <select id="profileSelect" title="Saved sync sets"><option value="">Unsaved selection</option></select>
       <button class="btn ghost small" id="saveProfile">Save</button>
-      <button class="icon-btn" id="deleteProfile" title="Delete profile">✕</button>
+      <button class="btn ghost small danger-text hidden" id="deleteProfile" title="Delete this saved profile">Delete</button>
     </div>
     <div class="demo-badge hidden" id="demoBadge">Demo</div>
   </header>
@@ -61,34 +61,44 @@
     <!-- MIDDLE: sync -->
     <section class="card pane sync-pane">
         <div class="card-head"><h2><span class="num">2</span> <span id="syncTitle">Sync to local</span></h2><span class="count" id="selCount">0 selected</span></div>
-        <div class="sel-list" id="selection"><div class="empty small">Tick pages or folders in the tree.</div></div>
 
-        <div class="auto-note" id="autoNote">Brings everything these items need: templates, renderings, datasources, media and parent folders. Nothing on your machine is deleted without asking.</div>
+        <!-- Anything that stops a sync (local CM down, not connected…) shows here, at the top, with the fix. -->
+        <div class="ready-banner hidden" id="readyBanner" role="alert">
+          <span class="ready-ico" aria-hidden="true">!</span>
+          <div class="ready-body">
+            <b id="readyTitle"></b>
+            <div class="ready-fix" id="readyFix"></div>
+            <div class="ready-cmd hidden" id="readyCmd"><code id="readyCmdText"></code><button type="button" class="link" id="readyCmdCopy">Copy</button></div>
+            <div class="ready-actions" id="readyActions"></div>
+          </div>
+        </div>
 
-        <label class="switch">
-          <input type="checkbox" id="optDelta" />
-          <span class="track"></span>
-          <span class="switch-text"><b>Only what changed since last sync</b><small id="lastSyncText">Run a full sync once first.</small></span>
-        </label>
-        <label class="switch">
-          <input type="checkbox" id="includeMedia" />
-          <span class="track"></span>
-          <span class="switch-text"><b>Include media</b><small>Images and files the pages use. Off by default for a faster sync; images then show as missing locally.</small></span>
-        </label>
-        <label class="switch" id="maskSwitch">
-          <input type="checkbox" id="maskOn" />
-          <span class="track"></span>
-          <span class="switch-text"><b>Mask personal data</b><small>Blanks fields like Email and Phone and scrubs email addresses before content reaches your machine.</small></span>
-        </label>
+        <div class="sel-list" id="selection"><div class="empty small">Nothing selected yet. Tick items in the tree.</div></div>
 
-        <div class="notice warn hidden" id="localWarn">
-          <div id="localWarnMsg"></div>
-          <div class="hint" id="localWarnFix"></div>
-          <div class="row"><button type="button" class="link" id="localWarnAgain">Check again</button><button type="button" class="link" id="localWarnDoctor">Check setup</button></div>
+        <div class="auto-note hidden" id="autoNote"></div>
+
+        <div class="opts">
+          <label class="switch opt" title="Syncs only items changed in the cloud since the last sync of this profile, in every language, and removes items deleted in the cloud.">
+            <input type="checkbox" id="optDelta" />
+            <span class="track"></span>
+            <span class="opt-l">Only changes since last sync</span>
+            <small class="opt-s" id="lastSyncText"></small>
+          </label>
+          <label class="switch opt" title="Also brings the images and files the pages use. Without it, images show as missing locally.">
+            <input type="checkbox" id="includeMedia" />
+            <span class="track"></span>
+            <span class="opt-l">Include media</span>
+          </label>
+          <label class="switch opt" id="maskSwitch" title="Blanks fields like Email and Phone and scrubs email addresses before content reaches your machine.">
+            <input type="checkbox" id="maskOn" />
+            <span class="track"></span>
+            <span class="opt-l">Mask personal data</span>
+          </label>
         </div>
 
         <div class="sync-actions">
           <button class="btn primary big full" id="syncBtn" title="Brings everything the selected items need: templates, renderings, datasources, media and parent folders. Nothing on your machine is deleted without asking.">Sync to local</button>
+          <div class="sync-reason hidden" id="syncReason" aria-live="polite"></div>
           <div class="sub-actions">
             <button class="link" id="previewBtn">Preview first</button>
             <span id="dryRunSep">·</span>
@@ -132,9 +142,9 @@
         <label>From (cloud)<select id="source"></select></label>
         <label>To<select id="target"></select></label>
       </div>
-      <div class="hint hidden" id="copyNote">Copying to a cloud environment uses Sitecore's Content Transfer API. It needs the Organization Admin or Owner role, or an automation client for each environment.</div>
+      <div class="hint hidden" id="copyNote">Copies with Sitecore's Content Transfer API. Needs Org Admin or Owner, or an automation client.</div>
 
-      <div class="notice hidden" id="noCloud">No cloud environment is connected yet. Pick one below, or paste its ID.</div>
+      <div class="notice hidden" id="noCloud">No cloud environment yet. Add one below.</div>
       <button type="button" class="link left" id="toggleAddEnv">+ Add cloud environment</button>
       <div class="addenv hidden" id="addEnv">
         <div class="row">
@@ -154,17 +164,17 @@
         <button type="button" data-mode="cli" class="on">My CLI login</button>
         <button type="button" data-mode="automation">Automation client</button>
       </div>
-      <div class="hint" id="authCli">Uses <code id="loginCmd">dotnet sitecore cloud login</code>. Nothing else to set up.</div>
+      <div class="hint" id="authCli">Uses your <code id="loginCmd">dotnet sitecore cloud login</code>.</div>
       <div id="authAutomation" class="hidden">
         <div class="grid2">
           <label>Client ID <input id="clientId" autocomplete="off" spellcheck="false" /></label>
           <label>Client secret <input id="clientSecret" type="password" autocomplete="off" /></label>
         </div>
-        <label class="check"><input type="checkbox" id="remember" checked /> Remember on this computer (encrypted)</label>
+        <label class="check"><input type="checkbox" id="remember" checked /> Remember (encrypted)</label>
       </div>
 
       <div id="targetAuth" class="hidden">
-        <div class="field-label">Target environment sign-in <span class="hint">(optional: leave empty to use your CLI login)</span></div>
+        <div class="field-label">Target sign-in <span class="hint">(optional, else your CLI login)</span></div>
         <div class="grid2">
           <label>Client ID <input id="tgtClientId" autocomplete="off" spellcheck="false" /></label>
           <label>Client secret <input id="tgtClientSecret" type="password" autocomplete="off" /></label>
@@ -172,9 +182,9 @@
       </div>
 
       <div class="notice warn hidden" id="noSites">
-        <div id="noSitesMsg"></div>
+        <b id="noSitesMsg"></b>
         <div class="hint" id="noSitesFix"></div>
-        <div class="row"><button type="button" class="btn small" id="reloginBtn">Log in to the right organization</button><span class="hint" id="reloginNote"></span></div>
+        <div class="row"><button type="button" class="btn small" id="reloginBtn">Switch organization</button><span class="hint" id="reloginNote"></span></div>
       </div>
 
       <div class="dialog-foot">
@@ -194,14 +204,14 @@
       <div class="choice-grid">
         <button class="choice" value="replace">
           <b>Replace local with cloud</b>
-          <span>Local items at these paths (and everything under them) are moved to the local Recycle Bin (and backed up by DevSync), then replaced so the cloud versions can be pushed.</span>
+          <span>Local items here (and below) go to the local Recycle Bin, backed up by DevSync. The cloud versions are pushed.</span>
         </button>
         <button class="choice" value="skip">
           <b>Keep local, skip these</b>
-          <span>Your local items stay as they are. The cloud items at these paths, and everything under them, are not pushed.</span>
+          <span>Local items stay as they are. These cloud items (and below) are not pushed.</span>
         </button>
       </div>
-      <div class="notice hidden" id="conflictTplWarn">Some conflicts are <b>templates</b>. Replacing them changes the template IDs in your local CM, so local items and serialized repo files that use the old IDs will stop matching.</div>
+      <div class="notice hidden" id="conflictTplWarn">Some are <b>templates</b>: replacing them changes local template IDs, so local items and repo files using the old IDs stop matching.</div>
       <div class="dialog-foot"><span class="grow"></span>
         <button class="btn ghost" value="cancel">Cancel sync</button>
       </div>
@@ -244,6 +254,18 @@
       <div class="dialog-foot">
         <span class="status" id="doctorSummary"></span>
         <button type="button" class="btn small" id="doctorAgain">Check again</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Generic confirmation (window.confirm is blocked inside VS Code) -->
+  <dialog id="askDialog">
+    <form method="dialog" class="dialog">
+      <div class="dialog-head"><h2 id="askTitle">Are you sure?</h2></div>
+      <p class="hint" id="askText"></p>
+      <div class="dialog-foot"><span class="grow"></span>
+        <button class="btn ghost" value="cancel">Cancel</button>
+        <button class="btn primary" value="ok" id="askOk">OK</button>
       </div>
     </form>
   </dialog>

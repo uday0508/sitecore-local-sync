@@ -51,14 +51,16 @@ const dockerOff = async () => ({ code: 1, stdout: '', stderr: 'error during conn
 test('preflight: Docker stopped, containers down, CM starting, read-only endpoint, untrusted certificate', async () => {
   const project = loadProject(tempProject());
   let p = await preflightLocal({ project, target: 'local', fetchLocal: fetchDown, exec: dockerOff });
-  assert.equal(p[0].id, 'cm-down');
-  assert.match(p[0].message, /is not answering\. Docker is not running\./);
+  assert.equal(p[0].id, 'docker-down');
+  assert.equal(p[0].title, "Docker isn't running");
   assert.match(p[0].fix, /Start Docker Desktop/);
+  assert.equal(p[0].cmd, '.\\up.ps1');
+  assert.ok(p[0].title.length <= 40 && p[0].fix.length <= 80, 'short enough to read at a glance');
 
   p = await preflightLocal({ project, target: 'local', fetchLocal: fetchDown, exec: async () => ({ code: 0, stdout: 'proj-traefik-1\ttraefik:v2\tUp\n', stderr: '' }) });
-  assert.match(p[0].message, /your Sitecore containers are not/);
+  assert.equal(p[0].title, "Your containers aren't running");
   p = await preflightLocal({ project, target: 'local', fetchLocal: fetchDown, exec: async () => ({ code: 0, stdout: 'proj-cm-1\tproj-xmcloud-cm:latest\tUp 20 seconds (health: starting)\n', stderr: '' }) });
-  assert.match(p[0].message, /still starting/);
+  assert.equal(p[0].title, 'Local CM is still starting');
   p = await preflightLocal({ project, target: 'local', fetchLocal: async () => ({ status: 503 }) });
   assert.equal(p[0].id, 'cm-starting');
   p = await preflightLocal({ project, target: 'local', fetchLocal: async () => { const e = new Error('cert'); e.code = 'LOCAL_CERT_UNTRUSTED'; throw e; } });
@@ -69,7 +71,7 @@ test('preflight: Docker stopped, containers down, CM starting, read-only endpoin
   const uj = JSON.parse(fs.readFileSync(f, 'utf8')); delete uj.endpoints.local.allowWrite; fs.writeFileSync(f, JSON.stringify(uj));
   p = await preflightLocal({ project: loadProject(project.root), target: 'local', fetchLocal: async () => ({ status: 200 }) });
   assert.equal(p[0].id, 'allow-write');
-  assert.match(p[0].fix, /--allow-write true -n local/);
+  assert.match(p[0].cmd, /--allow-write true -n local/);
 });
 
 test('the host refuses to plan when the local CM is down, and says why', async () => {

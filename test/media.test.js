@@ -28,8 +28,13 @@ async function run(dependencies, selections = [{ id: G(3), path: '/sitecore/cont
   return { planned, r, sim };
 }
 
-test('media on (default): referenced media is pulled', async () => {
-  const { planned, sim } = await run({});
+test('media off by default: a profile without the setting pulls no media', async () => {
+  const { planned } = await run({});
+  assert.ok(!planned.plan.includes.some((i) => i.kind === 'media'));
+});
+
+test('media switched on: referenced media is pulled', async () => {
+  const { planned, sim } = await run({ media: true });
   assert.ok(planned.plan.includes.some((i) => i.kind === 'media'));
   assert.ok(sim.at('/sitecore/media library/Project/Site/hero'));
 });

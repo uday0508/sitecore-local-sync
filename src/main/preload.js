@@ -27,6 +27,8 @@ contextBridge.exposeInMainWorld('devsync', {
   saveReport: call('report:save'),
   doctor: call('doctor:run'),
   startLogin: call('login:start'),
+  cancelLogin: call('login:cancel'),
+  openLoginPage: call('login:open'),
   preflight: call('preflight:run'),
   onEvent: (fn) => ipcRenderer.on('sync:event', (_e, ev) => fn(ev)),
   onConflicts: (fn) => ipcRenderer.on('sync:conflicts', (_e, list) => fn(list)),

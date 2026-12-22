@@ -144,7 +144,7 @@ ipcRenderer.on('wv', (_e, m) => window.postMessage(m, '*'));`);
   fs.unlinkSync(page);
   console.log(JSON.stringify({ checks, errors }, null, 2));
   const ok = checks.cspNonce && checks.noDemo && checks.bridgeFirst && checks.inVscode && checks.projectOpened && checks.connected
-    && checks.selected === '1 selected' && checks.conflictDialog && /Done/.test(checks.synced || '') && checks.localHasHome && checks.conflictReplaced
+    && checks.selected === '1 selected' && checks.conflictDialog && /items synced to /.test(checks.synced || '') && checks.localHasHome && checks.conflictReplaced
     && checks.commandSelection === 'About' && checks.commandSynced && !errors.length
     && checks.medium.activityVisible && checks.medium.syncUnderTree && !checks.medium.pageScrolls && checks.medium.noHorizontalScroll
     && checks.narrow.noHorizontalScroll && checks.narrow.syncUnderTree;

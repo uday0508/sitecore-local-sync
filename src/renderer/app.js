@@ -1,4 +1,5 @@
 'use strict';
+const nOf = (n, w, pl) => `${n} ${n === 1 ? w : (pl || w + 's')}`;
 
 const $ = (id) => document.getElementById(id);
 const api = window.devsync;
@@ -12,6 +13,7 @@ const state = {
   planned: null,
   plannedKey: null,
   busy: false,
+  local: null, // local CM check: null (not checked) | 'checking' | [] (ready) | [problems]
 };
 
 // Resolves when startup (reopen project, auto-connect) is done; host commands wait for it.
@@ -47,6 +49,13 @@ function toast(msg, kind = '') {
   t.textContent = msg; t.className = `toast ${kind}`;
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.add('hidden'), 5000);
 }
+/** The first sentence of a long engine message, for places that need one line. */
+function firstSentence(m, max = 150) {
+  const t = String(m || '').replace(/\s+/g, ' ').trim();
+  const cut = t.search(/[.!?](\s|$)/);
+  const one = cut > 0 ? t.slice(0, cut + 1) : t;
+  return one.length > max ? `${one.slice(0, max - 1).trimEnd()}…` : one;
+}
 const fmtTime = (iso) => { try { return new Date(iso).toLocaleTimeString(); } catch { return ''; } };
 const fmtDate = (iso) => { try { return new Date(iso).toLocaleString(); } catch { return iso; } };
 const short = (h) => String(h).replace(/^https?:\/\//, '').replace(/\/$/, '');
@@ -64,6 +73,8 @@ async function pickProject() {
 function applyProject(info) {
   state.project = info;
   state.connected = false;
+  state.connectError = null;
+  state.local = null;
   $('welcome').classList.add('hidden');
   $('projectName').textContent = folderName(info.root);
   $('projectPill').title = `${info.root}\nClick to change project`;
@@ -77,7 +88,6 @@ function applyProject(info) {
   $('noCloud').classList.toggle('hidden', cloud.length > 0);
   $('addEnv').classList.toggle('hidden', cloud.length > 0);
   $('connectBtn').disabled = cloud.length === 0;
-  if (!info.hasToolManifest) toast('No .config/dotnet-tools.json found. Run "dotnet tool restore" in the project.', 'err');
 
   if (info.loginCommand) $('loginCmd').textContent = info.loginCommand;
   renderProfiles();
@@ -87,6 +97,7 @@ function applyProject(info) {
   offerLegacyCleanup(info);
   $('tree').replaceChildren(el('div', { class: 'empty' }, 'Connect to browse your content.'));
   $('sites').replaceChildren();
+  updateActions();
 }
 
 // "To": local CMs first; other cloud environments under "Copy to cloud environment".
@@ -112,9 +123,6 @@ function renderMode() {
   $('syncBtn').title = copy
     ? `Copies the selected items and everything they need into ${tgt} with Sitecore's Content Transfer API. Items with the same ID are updated; nothing in ${tgt} is deleted.`
     : 'Brings everything the selected items need: templates, renderings, datasources, media and parent folders. Nothing on your machine is deleted without asking.';
-  $('autoNote').textContent = copy
-    ? `Copies these items and everything they need (templates, renderings, datasources, media, parent folders) into ${tgt}. Items ${tgt} already has with the same ID are updated; nothing there is deleted.`
-    : 'Brings everything these items need: templates, renderings, datasources, media and parent folders. Nothing on your machine is deleted without asking.';
   $('maskSwitch').classList.toggle('hidden', copy);
   $('dryRunBtn').classList.toggle('hidden', copy);
   $('dryRunSep').classList.toggle('hidden', copy);
@@ -128,6 +136,7 @@ function renderMode() {
   const mask = $('steps').querySelector('[data-step=mask]');
   if (mask) mask.classList.toggle('hidden', copy);
   if (copy) loadTargetCreds();
+  updateActions();
 }
 
 async function loadTargetCreds() {
@@ -146,8 +155,10 @@ function fillSelect(sel, options, emptyText) {
 function renderConn(status) {
   const dot = $('connDot');
   const src = $('source').value, tgt = $('target').value;
-  dot.className = `dot ${status === 'busy' ? 'busy' : status === 'err' ? 'err' : state.connected ? 'ok' : ''}`;
+  const localDown = state.connected && !isCopy() && Array.isArray(state.local) && state.local.length > 0;
+  dot.className = `dot ${status === 'busy' ? 'busy' : status === 'err' ? 'err' : localDown ? 'warn' : state.connected ? 'ok' : ''}`;
   $('connText').textContent = src && tgt ? `${src} → ${tgt}${isCopy() ? ' (cloud)' : ''}` : 'Set up connection';
+  $('connPill').title = localDown ? `${state.local[0].title || state.local[0].message} · connection settings` : 'Connection settings';
 }
 
 function openConnectionIfNeeded() {
@@ -182,6 +193,7 @@ async function connect({ silent = false } = {}) {
     : { mode: 'cli' };
   setStatus('Connecting…'); renderConn('busy');
   $('connectBtn').disabled = true;
+  state.connecting = true; updateActions();
   try {
     const r = await call(api.connect, { source, auth, remember: $('remember').checked });
     state.connected = true;
@@ -189,38 +201,147 @@ async function connect({ silent = false } = {}) {
     renderNoSites(r.diagnosis || null);
     if (r.diagnosis) {
       // Connected but nothing visible: keep the dialog open with the reason and the fix.
-      setStatus(`Connected · 0 site(s)`, 'warn');
+      setStatus('Connected · no sites', 'warn');
       renderConn();
       if (!$('connDialog').open) $('connDialog').showModal();
     } else {
-      setStatus(`Connected · ${r.sites.length} site(s)`, 'ok');
+      setStatus(`Connected · ${r.sites.length} site${r.sites.length === 1 ? '' : 's'}`, 'ok');
       renderConn();
       if ($('connDialog').open) $('connDialog').close();
     }
     renderSites(r.sites);
-    checkLocal(); // don't wait: a stopped Docker shows up next to the Sync button within seconds
+    state.connectError = null;
+    checkLocal(); // don't wait: a stopped Docker shows up at the top of the Sync card within seconds
     await loadTreeRoot(r.sites.length === 1 ? r.sites[0].rootPath : '/sitecore/content');
   } catch (e) {
     state.connected = false;
+    state.connectError = e.message;
     renderNoSites(null);
-    setStatus(e.message, 'err'); renderConn('err');
-    if (silent) { $('connDialog').showModal(); }
-  } finally { $('connectBtn').disabled = false; }
+    setStatus(firstSentence(e.message, 90), 'err'); $('connStatus').title = e.message; renderConn('err');
+    if (isExpired(e.message)) {
+      // No extra "Log in" click: start the login now (the banner shows the code). After an
+      // automatic reconnect, just show the banner, so a failing login never loops.
+      if (!silent && !state.login) startLogin();
+    } else if (silent) { $('connDialog').showModal(); }
+  } finally { $('connectBtn').disabled = false; state.connecting = false; updateActions(); }
 }
-// ---------- is the local CM up? ----------
-async function checkLocal() {
-  const box = $('localWarn');
-  if (!state.project || !$('target').value || isCopy()) { box.classList.add('hidden'); return []; }
-  try {
-    const r = await call(api.preflight, { target: $('target').value });
-    const problems = r.problems || [];
-    box.classList.toggle('hidden', !problems.length);
-    if (problems.length) {
-      $('localWarnMsg').textContent = problems.map((p) => p.message).join(' ');
-      $('localWarnFix').textContent = problems.map((p) => p.fix).filter(Boolean).join(' ');
-    }
-    return problems;
-  } catch { box.classList.add('hidden'); return []; }
+// ---------- readiness: can the user sync right now, and if not, why? ----------
+// One place decides whether Sync / Preview / Dry run are enabled, and says why not: at the top
+// of the Sync card (problems the user must fix outside DevSync) and under the Sync button.
+let localTimer = null;
+async function checkLocal({ quiet = false } = {}) {
+  clearTimeout(localTimer);
+  if (!state.project || !state.connected || !$('target').value || isCopy()) { state.local = null; updateActions(); return []; }
+  if (!quiet || state.local === null) { state.local = 'checking'; updateActions(); }
+  let problems = [];
+  try { problems = (await call(api.preflight, { target: $('target').value })).problems || []; } catch { problems = []; }
+  state.local = problems;
+  renderConn();
+  updateActions();
+  // While something is wrong, keep checking quietly, so starting Docker clears it by itself.
+  if (problems.length) localTimer = setTimeout(function again() { if (state.busy || document.hidden) localTimer = setTimeout(again, 10000); else checkLocal({ quiet: true }); }, 10000);
+  return problems;
+}
+
+function blocker() {
+  const src = $('source').value, tgt = $('target').value;
+  const conn = () => $('connDialog').showModal();
+  if (!state.project) return { kind: 'project', reason: 'Open your project to start', act: ['Open project', pickProject] };
+  if (state.login) {
+    const l = state.login;
+    if (l.state === 'failed') return { kind: 'login', title: "Login didn't finish", fix: firstSentence(l.message.replace(/^Login didn't finish:?\s*/i, '')) || 'Try again.', banner: 'err', cmd: (state.project && state.project.loginCommand) || '', act: ['Try again', () => startLogin({ switchOrg: l.switchOrg })], tip: l.message };
+    return { kind: 'login', banner: 'info',
+      title: l.code ? 'Confirm this code in your browser' : 'Starting Sitecore login…',
+      fix: l.code ? (l.switchOrg ? 'Then pick the organization. DevSync reconnects by itself.' : 'DevSync reconnects by itself.') : 'The sign-in page opens in your browser.',
+      cmd: l.code || '', act: l.url ? ['Open sign-in page', () => api.openLoginPage({ url: l.url })] : null, act2: ['Cancel', () => api.cancelLogin()] };
+  }
+  if (state.connecting) return { kind: 'connecting', reason: `Connecting to ${src}…` };
+  if (!src) return { kind: 'source', title: 'No cloud environment yet', fix: 'Add the environment to sync from.', banner: 'info', act: ['Add environment', conn] };
+  if (!state.connected) {
+    const err = state.connectError;
+    if (!err) return { kind: 'connect', reason: `Not connected to ${src}`, act: ['Connect', () => connect()] };
+    return isExpired(err)
+      ? { kind: 'connect', title: 'Your Sitecore login expired', fix: 'Log in again to continue.', banner: 'err', act: ['Log in', () => startLogin()], tip: err }
+      : { kind: 'connect', title: `Can't connect to ${src}`, fix: firstSentence(err), banner: 'err', act: ['Try again', () => connect()], act2: ['Settings', conn], tip: err };
+  }
+  if (!tgt) return { kind: 'target', title: 'No local CM endpoint', fix: 'Connect your local CM in the project folder.', cmd: 'dotnet sitecore connect --ref xmcloud --cm https://xmcloudcm.localhost --allow-write true -n local', banner: 'err', act: ['Check again', () => refreshAfterLogin(true)] };
+  if (isCopy() && tgt === src) return { kind: 'same', title: 'Source and target are the same', fix: 'Pick another target environment.', banner: 'warn', act: ['Change target', conn] };
+  if (!isCopy() && state.local === 'checking') return { kind: 'checking', reason: 'Checking your local CM…', localOnly: true };
+  if (!isCopy() && Array.isArray(state.local) && state.local.length) {
+    const p = state.local[0];
+    return { kind: 'local', title: p.title || firstSentence(p.message), fix: p.fix || '', cmd: p.cmd, tip: p.detail, banner: 'err', localOnly: true, act: ['Check again', () => checkLocal()], act2: ['Check setup', openDoctor] };
+  }
+  if (!state.selections.size) return { kind: 'select', quiet: true }; // the empty selection list says it
+  return null;
+}
+
+function updateActions() {
+  if (state.busy) return; // setBusy owns the buttons while a run is going
+  const b = blocker();
+  // Dry run only pulls: it doesn't need the local CM, so a local problem doesn't block it.
+  const dryOk = !b || (b.localOnly && state.selections.size > 0);
+  $('syncBtn').disabled = !!b;
+  $('previewBtn').disabled = !!b;
+  $('dryRunBtn').disabled = !dryOk;
+  $('dryRunBtn').title = b && b.localOnly && dryOk ? 'Pulls from the cloud only. Works without the local CM.' : 'Pulls from the cloud only. Nothing changes locally.';
+  // One place for the reason: the banner for problems to fix, else a short line under the button.
+  const reason = $('syncReason');
+  reason.classList.toggle('hidden', !b || !!b.banner || !!b.quiet);
+  if (b && !b.banner) reason.replaceChildren(b.reason, b.act ? el('span', {}, ' · ', el('button', { type: 'button', class: 'link', onclick: b.act[1] }, b.act[0])) : '');
+  const banner = $('readyBanner');
+  banner.classList.toggle('hidden', !(b && b.banner));
+  if (b && b.banner) {
+    banner.className = `ready-banner ${b.banner === 'err' ? '' : b.banner}`;
+    banner.title = b.tip || '';
+    $('readyTitle').textContent = b.title;
+    $('readyFix').textContent = b.fix || '';
+    $('readyCmd').classList.toggle('hidden', !b.cmd);
+    $('readyCmdText').textContent = b.cmd || '';
+    $('readyCmdText').title = b.cmd || '';
+    $('readyActions').replaceChildren(
+      b.act ? el('button', { type: 'button', class: 'btn small', title: b.kind === 'local' ? 'DevSync also checks every 10 seconds' : '', onclick: b.act[1] }, b.act[0]) : '',
+      b.act2 ? el('button', { type: 'button', class: 'btn ghost small', onclick: b.act2[1] }, b.act2[0]) : '');
+  }
+}
+
+const isExpired = (m) => /login has expired|log in again|not logged in|refresh token|not ?authenticated/i.test(String(m || ''));
+
+// Sitecore CLI login, run by DevSync in the project folder. The code and sign-in link show at
+// the top of the Sync card; when it's done DevSync reloads the environments and reconnects.
+async function startLogin({ switchOrg = false } = {}) {
+  if (!state.project) return;
+  state.login = { state: 'starting', switchOrg };
+  if ($('connDialog').open) $('connDialog').close();
+  updateActions();
+  try { await call(api.startLogin, { switchOrg }); } catch (e) { state.login = { state: 'failed', message: e.message, switchOrg }; updateActions(); }
+}
+async function onLoginEvent(e) {
+  const switchOrg = state.login ? state.login.switchOrg : false;
+  if (e.state === 'starting' || e.state === 'waiting') { state.login = { ...e, switchOrg }; updateActions(); return; }
+  if (e.state === 'cancelled') { state.login = null; updateActions(); return; }
+  if (e.state === 'failed') { state.login = { state: 'failed', message: e.message || "Login didn't finish.", switchOrg }; updateActions(); return; }
+  if (e.state === 'done') {
+    state.login = null; state.connectError = null;
+    $('reloginNote').textContent = '';
+    toast('Logged in. Reconnecting…', 'ok');
+    updateActions();
+    lastRefresh = 0;
+    await refreshAfterLogin(true);
+  }
+}
+
+/** In-app confirmation (window.confirm is blocked inside VS Code webviews). */
+function askConfirm({ title, text, ok = 'OK', danger = false }) {
+  return new Promise((resolve) => {
+    const d = $('askDialog');
+    $('askTitle').textContent = title;
+    $('askText').textContent = text;
+    $('askOk').textContent = ok;
+    $('askOk').className = `btn ${danger ? 'danger' : 'primary'}`;
+    d.returnValue = '';
+    d.addEventListener('close', () => resolve(d.returnValue === 'ok'), { once: true });
+    d.showModal();
+  });
 }
 
 // ---------- after a CLI login (user.json changed): reload environments, reconnect ----------
@@ -245,22 +366,13 @@ async function refreshAfterLogin(force = false) {
 function renderNoSites(d) {
   $('noSites').classList.toggle('hidden', !d);
   if (!d) return;
-  $('noSitesMsg').textContent = d.message;
-  $('noSitesFix').textContent = d.fix || '';
-  $('reloginBtn').classList.toggle('hidden', !d.fix);
+  $('noSitesMsg').textContent = d.title || firstSentence(d.message);
+  $('noSitesFix').textContent = d.detail || '';
+  $('noSites').title = d.fix || '';
+  $('reloginBtn').classList.toggle('hidden', d.canSwitch === false || !d.fix);
   $('reloginNote').textContent = '';
 }
-async function startRelogin() {
-  const btn = $('reloginBtn');
-  btn.disabled = true;
-  try {
-    const r = await call(api.startLogin);
-    $('reloginNote').replaceChildren(r.opened
-      ? 'A terminal is running the login. Pick the right organization in the browser; DevSync reconnects when you finish.'
-      : el('span', {}, 'Run in the project folder: ', el('code', {}, r.logout), ' then ', el('code', {}, r.login), '. Then click Connect.'));
-  } catch (e) { $('reloginNote').textContent = e.message; }
-  finally { btn.disabled = false; }
-}
+function startRelogin() { return startLogin({ switchOrg: true }); }
 function setStatus(t, k = '') { const s = $('connStatus'); s.textContent = t; s.className = `status ${k}`; }
 
 // add cloud environment
@@ -319,26 +431,64 @@ async function addEnvironment(environmentId) {
 }
 
 // ---------- tree ----------
-// A few sites: one-click chips. Many sites (multi-region solutions): a compact picker, so the
-// content tree keeps its height.
-const MAX_SITE_CHIPS = 6;
+// A few sites: one-click chips. Many sites (multi-region solutions): one search box with a list,
+// so the content tree keeps its height and any site is a couple of keystrokes away.
+const MAX_SITE_CHIPS = 5;
+const ALL_CONTENT = '/sitecore/content';
 function renderSites(sites) {
   const box = $('sites');
+  state.siteList = sites;
   if (sites.length <= MAX_SITE_CHIPS) {
     box.replaceChildren(...sites.map((s) => el('button', { class: 'chip', title: s.rootPath, 'data-root': s.rootPath, onclick: () => loadTreeRoot(s.rootPath) }, s.name)));
     return;
   }
   const sorted = [...sites].sort((a, b) => a.name.localeCompare(b.name));
-  const sel = el('select', { class: 'site-select', id: 'siteSelect', title: 'Site', onchange: (e) => { if (e.target.value) loadTreeRoot(e.target.value); } },
-    el('option', { value: '/sitecore/content' }, `All content · ${sites.length} sites`),
-    ...sorted.map((s) => el('option', { value: s.rootPath }, `${s.name}  ·  ${s.rootPath.replace(/^\/sitecore\/content\//i, '')}`)));
-  box.replaceChildren(el('label', { class: 'site-picker' }, el('span', {}, 'Site'), sel));
+  const all = { name: 'All content', rootPath: ALL_CONTENT, all: true };
+  const input = el('input', { id: 'siteSearch', class: 'site-search', type: 'text', autocomplete: 'off', spellcheck: 'false',
+    placeholder: `Search ${sites.length} sites…`, 'aria-label': 'Site', role: 'combobox', 'aria-expanded': 'false', 'aria-controls': 'siteList' });
+  const list = el('div', { id: 'siteList', class: 'site-list', role: 'listbox', hidden: true });
+  let shown = []; let active = 0;
+  const short = (p) => p.replace(/^\/sitecore\/content\//i, '');
+  const paint = () => {
+    const q = input.value.trim().toLowerCase();
+    const cur = (state.treeRoot || '').toLowerCase();
+    shown = [all, ...sorted].filter((s) => !q || s.all ? !q || 'all content'.includes(q) : (s.name + ' ' + s.rootPath).toLowerCase().includes(q));
+    if (active >= shown.length) active = Math.max(0, shown.length - 1);
+    list.replaceChildren(...(shown.length ? shown.map((s, i) => el('div', {
+      class: 'site-opt' + (i === active ? ' active' : '') + (s.rootPath.toLowerCase() === cur ? ' on' : ''), role: 'option',
+      onmousedown: (e) => { e.preventDefault(); pick(s); }, onmousemove: () => { if (active !== i) { active = i; paint(); } },
+    }, el('span', { class: 'site-n' }, s.name), el('span', { class: 'site-p' }, s.all ? `${sites.length} sites` : short(s.rootPath))))
+      : [el('div', { class: 'site-empty' }, 'No site matches')]));
+    const a = list.querySelector('.active'); if (a) a.scrollIntoView({ block: 'nearest' });
+  };
+  const open = () => { list.hidden = false; input.setAttribute('aria-expanded', 'true'); active = 0; paint(); };
+  const close = () => { list.hidden = true; input.setAttribute('aria-expanded', 'false'); showCurrent(); };
+  const pick = (s) => { input.blur(); close(); loadTreeRoot(s.rootPath); };
+  function showCurrent() {
+    const cur = (state.treeRoot || '').toLowerCase();
+    const s = sorted.find((x) => x.rootPath.toLowerCase() === cur);
+    input.value = s ? s.name : '';
+    input.title = s ? s.rootPath : '';
+  }
+  input.addEventListener('focus', () => { input.select(); open(); });
+  input.addEventListener('click', () => { if (list.hidden) open(); });
+  input.addEventListener('input', () => { active = 0; if (list.hidden) open(); else paint(); });
+  input.addEventListener('blur', () => setTimeout(close, 0));
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); if (list.hidden) open(); else { active = Math.min(shown.length - 1, active + 1); paint(); } }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); active = Math.max(0, active - 1); paint(); }
+    else if (e.key === 'Enter') { e.preventDefault(); if (shown[active]) pick(shown[active]); }
+    else if (e.key === 'Escape') { e.preventDefault(); close(); input.blur(); }
+  });
+  box.replaceChildren(el('div', { class: 'site-picker' }, input, list));
+  box._showCurrent = showCurrent;
+  showCurrent();
 }
 function markSite(path) {
   const p = String(path || '').toLowerCase();
+  state.treeRoot = path;
   for (const c of document.querySelectorAll('#sites .chip')) c.classList.toggle('on', String(c.dataset.root).toLowerCase() === p);
-  const sel = $('siteSelect');
-  if (sel && [...sel.options].some((o) => o.value.toLowerCase() === p)) sel.value = [...sel.options].find((o) => o.value.toLowerCase() === p).value;
+  const box = $('sites'); if (box && box._showCurrent && document.activeElement?.id !== 'siteSearch') box._showCurrent();
 }
 
 async function loadTreeRoot(path) {
@@ -410,14 +560,15 @@ function syncTreeChecks() {
 function renderSelection() {
   const box = $('selection');
   $('selCount').textContent = `${state.selections.size} selected`;
-  if (!state.selections.size) { box.replaceChildren(el('div', { class: 'empty small' }, 'Tick pages or folders in the tree.')); return; }
+  updateActions();
+  if (!state.selections.size) { box.replaceChildren(el('div', { class: 'empty small' }, 'Nothing selected yet. Tick items in the tree.')); return; }
   box.replaceChildren(...[...state.selections.values()].map((s) => {
     const sel = el('select', { onchange: (e) => { if (state.busy) { e.target.value = s.scope; return; } s.scope = e.target.value; } },
       ...SCOPES.map(([v, t]) => { const o = el('option', { value: v }, t); if (v === s.scope) o.selected = true; return o; }));
     return el('div', { class: 'sel-item' },
       el('div', { class: 'sel-name', title: s.path }, s.name, el('small', {}, s.path)),
       sel,
-      el('button', { class: 'icon-btn', title: 'Remove', onclick: () => { if (state.busy) return; state.selections.delete(s.id); renderSelection(); syncTreeChecks(); } }, '✕'));
+      el('button', { class: 'icon-btn', title: 'Remove from the sync', 'aria-label': `Remove ${s.name}`, onclick: () => { if (state.busy) return; state.selections.delete(s.id); renderSelection(); syncTreeChecks(); } }, '✕'));
   }));
 }
 
@@ -430,7 +581,7 @@ function currentProfile() {
     target: $('target').value,
     language: 'en',
     selections: [...state.selections.values()],
-    dependencies: $('includeMedia').checked ? {} : { media: false },
+    dependencies: { media: $('includeMedia').checked }, // media only when switched on
     pushMode: 'safe',
     includeAncestors: true,
     onConflict: 'ask',
@@ -443,7 +594,7 @@ function applyProfile(p) {
   if (p.target && [...$('target').options].some((o) => o.value === p.target)) $('target').value = p.target;
   state.selections = new Map((p.selections || []).map((s) => [s.id, { ...s }]));
   $('maskOn').checked = !!(p.mask && p.mask.enabled);
-  $('includeMedia').checked = !(p.dependencies && p.dependencies.media === false);
+  $('includeMedia').checked = !!(p.dependencies && p.dependencies.media === true); // off unless switched on
   renderLastSync(p);
   renderSelection();
   syncTreeChecks();
@@ -455,7 +606,7 @@ function renderLastSync(p) {
   const has = !!(p && p.lastSyncAt);
   $('optDelta').disabled = !has;
   if (!has) $('optDelta').checked = false;
-  $('lastSyncText').textContent = has ? `Last synced ${fmtDate(p.lastSyncAt)}. Picks up changes in every language and items deleted in the cloud.` : (p && p.name ? 'This profile has not been synced yet.' : 'Save a profile and sync once to use this.');
+  $('lastSyncText').textContent = has ? `last ${fmtDate(p.lastSyncAt)}` : (p && p.name ? 'after the first sync' : 'save a profile first');
 }
 
 function renderProfiles() {
@@ -463,6 +614,7 @@ function renderProfiles() {
   const cur = sel.value || state.settings.lastProfile || '';
   sel.replaceChildren(el('option', { value: '' }, 'Unsaved selection'), ...(state.project?.profiles || []).map((p) => el('option', { value: p.name }, p.name)));
   if (cur && (state.project?.profiles || []).some((p) => p.name === cur)) sel.value = cur;
+  $('deleteProfile').classList.toggle('hidden', !sel.value);
 }
 
 async function saveProfile() {
@@ -474,6 +626,7 @@ async function saveProfile() {
     state.project = await call(api.saveProfile, { profile: p });
     renderProfiles();
     $('profileSelect').value = p.name;
+    $('deleteProfile').classList.remove('hidden');
     saveSettings({ lastProfile: p.name });
     renderLastSync(state.project.profiles.find((x) => x.name === p.name));
     toast(`Saved "${p.name}".`, 'ok');
@@ -493,13 +646,15 @@ function askName(initial) {
 
 async function deleteProfile() {
   const name = $('profileSelect').value;
-  if (!name || !window.confirm(`Delete profile "${name}"?`)) return;
+  if (!name) return;
+  if (!(await askConfirm({ title: `Delete "${name}"?`, text: 'The saved selection and its options are removed. Nothing in Sitecore changes.', ok: 'Delete profile', danger: true }))) return;
   try {
     state.project = await call(api.deleteProfile, { name });
     $('profileSelect').value = '';
     saveSettings({ lastProfile: '' });
     renderProfiles();
     renderLastSync(null);
+    toast(`Deleted "${name}".`, 'ok');
   } catch (e) { toast(e.message, 'err'); }
 }
 
@@ -507,22 +662,22 @@ async function deleteProfile() {
 function checkReady() {
   if (!state.project) { pickProject(); return false; }
   if (!state.connected) { $('connDialog').showModal(); return false; }
-  if (!state.selections.size) { toast('Tick at least one item in the tree.', 'err'); return false; }
+  if (!state.selections.size) { updateActions(); return false; }
   if (!$('target').value) { toast('No local CM endpoint. Run "dotnet sitecore connect … -n local".', 'err'); $('connDialog').showModal(); return false; }
   if (isCopy() && $('target').value === $('source').value) { toast('The source and target are the same environment.', 'err'); $('connDialog').showModal(); return false; }
   return true;
 }
 
-async function makePlan() {
+async function makePlan({ dryRun = false } = {}) {
   const profile = currentProfile();
   const mode = $('optDelta').checked ? 'delta' : 'full';
   const key = JSON.stringify({ profile, mode });
   if (state.planned && state.plannedKey === key) return { profile, planned: state.planned };
   step('plan', 'running', 'finding dependencies…');
-  const planned = await call(api.plan, { profile, mode });
+  const planned = await call(api.plan, { profile, mode, skipLocalCheck: dryRun });
   state.planned = planned; state.plannedKey = key;
   renderPlan(planned);
-  step('plan', 'done', `${planned.plan.includes.length} include(s)`);
+  step('plan', 'done', nOf(planned.plan.includes.length, 'include'));
   return { profile, planned };
 }
 
@@ -535,12 +690,12 @@ async function preview() {
 async function sync(dryRun = false) {
   if (!checkReady()) return;
   const profile = currentProfile();
-  if (profile.pushMode === 'mirror' && !dryRun && !window.confirm('Mirror mode deletes local items under your selected trees that do not exist in the cloud. Continue?')) return;
+  if (profile.pushMode === 'mirror' && !dryRun && !(await askConfirm({ title: 'Mirror mode', text: 'Mirror mode deletes local items under your selected trees that do not exist in the cloud.', ok: 'Continue', danger: true }))) return;
   const copy = isCopy();
   setBusy(true); resetSteps(); showTab('log');
   $('summary').replaceChildren(el('span', { class: 'hint' }, 'Working…'));
   try {
-    await makePlan();
+    await makePlan({ dryRun });
     let extra = {};
     if (copy) {
       // Writing to a cloud environment: confirm with the plan in front of the user.
@@ -554,13 +709,13 @@ async function sync(dryRun = false) {
     const r = await call(api.run, { profile, dryRun, ...extra });
     const needs = ((r.report && r.report.issues) || []).filter((i) => i.severity !== 'info');
     const notes = needs.length
-      ? [el('div', { class: 'attention' }, `${needs.length} item(s) need attention. `, el('button', { class: 'link', onclick: () => showTab('report') }, 'Open the report'))]
+      ? [el('div', { class: 'attention' }, `${needs.length} to review · `, el('button', { class: 'link', onclick: () => showTab('report') }, 'Open report'))]
       : [];
     $('summary').replaceChildren(
-      el('div', { class: 'big-note ok' }, copy ? `Done: ${r.pulled} item(s) copied to ${profile.target}.` : dryRun ? `Dry run done: ${r.pulled} item files pulled. Nothing changed locally.` : `Done: ${r.pulled} item files synced to ${profile.target}.`),
+      el('div', { class: 'big-note ok' }, copy ? `${r.pulled} items copied to ${profile.target}` : dryRun ? `Dry run: ${r.pulled} items pulled, nothing changed locally` : `${r.pulled} items synced to ${profile.target}`),
       ...summaryTags(state.planned), ...notes);
     const noun = copy ? 'Copy' : 'Sync';
-    toast(dryRun ? 'Dry run finished.' : needs.length ? `${noun} finished. ${needs.length} item(s) need attention.` : `${noun} finished.`, needs.length ? '' : 'ok');
+    toast(dryRun ? 'Dry run done.' : needs.length ? `${noun} done · ${needs.length} to review` : `${noun} done.`, needs.length ? '' : 'ok');
     if (needs.length) showTab('report');
     state.project = await call(api.reloadProject);
     renderProfiles();
@@ -577,12 +732,11 @@ function confirmCopy(profile, planned) {
     const prod = !!(targetOption() && targetOption().dataset.prod);
     const s = planned.plan.summary || {};
     $('copyTitle').textContent = `Copy to ${tgt}?`;
-    $('copyIntro').textContent = `DevSync will copy from ${profile.source} into the cloud environment ${tgt} with Sitecore's Content Transfer API.`;
+    $('copyIntro').textContent = `From ${profile.source} into ${tgt}, with Sitecore's Content Transfer API.`;
     $('copyFacts').replaceChildren(
-      el('li', {}, el('b', {}, `${planned.plan.includes.length} tree(s)`), ` to copy: ${s.selection || s.changed || 0} selected, ${(s.content || 0) + (s.media || 0)} datasource(s) and media, ${(s.template || 0) + (s.layout || 0)} template(s) and rendering(s), ${s.ancestor || 0} parent folder(s).`),
-      el('li', {}, 'Items ', el('b', {}, tgt), ' already has with the same ID are ', el('b', {}, 'updated'), '. Templates, renderings and parent folders are only created when missing.'),
-      el('li', {}, 'Nothing in ', el('b', {}, tgt), ' is deleted.'),
-      planned.alreadyLocal ? el('li', {}, `${planned.alreadyLocal} template(s), rendering(s) and folder(s) already exist in ${tgt}, so they are left out.`) : '');
+      el('li', {}, el('b', {}, `${planned.plan.includes.length} trees`), ` · ${s.selection || s.changed || 0} selected, ${(s.content || 0) + (s.media || 0)} datasources/media, ${(s.template || 0) + (s.layout || 0)} templates/renderings, ${s.ancestor || 0} parents`),
+      el('li', {}, 'Same-ID items in ', el('b', {}, tgt), ' are updated; definitions only if missing'),
+      el('li', {}, 'Nothing in ', el('b', {}, tgt), ' is deleted'));
     $('copyProd').classList.toggle('hidden', !prod);
     $('copyTypeLabel').classList.toggle('hidden', !prod);
     $('copyTypeInput').value = '';
@@ -616,14 +770,14 @@ async function openDoctor() {
     $('doctorList').replaceChildren(...r.checks.map(row));
     const { ok, warn, fail: bad } = r.summary;
     $('doctorSummary').className = `status ${bad ? 'err' : warn ? '' : 'ok'}`;
-    $('doctorSummary').textContent = bad ? `${bad} problem(s) to fix · ${ok} ok` : warn ? `Ready, with ${warn} warning(s)` : 'Everything looks good.';
+    $('doctorSummary').textContent = bad ? `${nOf(bad, 'problem')} to fix · ${ok} ok` : warn ? `Ready, with ${nOf(warn, 'warning')}` : 'Everything looks good.';
   } catch (e) {
     $('doctorSummary').className = 'status err'; $('doctorSummary').textContent = e.message;
   } finally { $('doctorAgain').disabled = false; }
 }
 
 function fail(e) {
-  if (e.code === 'PREFLIGHT') checkLocal(); // show the problem and its fix next to the Sync button
+  if (e.code === 'PREFLIGHT') checkLocal(); // show the problem and its fix at the top of the Sync card
   if (e.cancelled) {
     const running = $('steps').querySelector('li.running, li.waiting');
     if (running) { running.className = 'skipped'; running.querySelector('small')?.remove(); running.append(el('small', {}, 'cancelled')); }
@@ -633,10 +787,12 @@ function fail(e) {
     state.planned = null;
     return;
   }
-  const msg = friendlyError(e.message);
-  $('summary').replaceChildren(el('div', { class: 'big-note err' }, isCopy() ? 'Copy stopped' : 'Sync stopped'), el('span', { class: 'hint' }, msg),
-    el('div', { class: 'attention' }, el('button', { class: 'link', onclick: () => showTab('report') }, 'Open the report'), ' · ', el('button', { class: 'link', onclick: openDoctor }, 'Check setup')));
-  toast(msg, 'err');
+  const msg = firstSentence(e.message, 200);
+  const stopped = isCopy() ? 'Copy stopped' : 'Sync stopped';
+  if (e.code === 'PREFLIGHT') { $('summary').replaceChildren(el('span', { class: 'hint' }, 'Not started: see the Sync panel.')); logLine({ level: 'err', message: e.message, at: new Date().toISOString() }); return; }
+  $('summary').replaceChildren(el('div', { class: 'big-note err' }, stopped), el('span', { class: 'hint', title: e.message }, msg),
+    el('div', { class: 'attention' }, el('button', { class: 'link', onclick: () => showTab('report') }, 'Report'), ' · ', el('button', { class: 'link', onclick: () => showTab('log') }, 'Log'), ' · ', el('button', { class: 'link', onclick: openDoctor }, 'Check setup')));
+  toast(stopped, 'err');
   logLine({ level: 'err', message: e.message, at: new Date().toISOString() });
 }
 
@@ -657,10 +813,10 @@ function renderPlan(p) {
   $('planCount').textContent = inc.length;
   $('summary').replaceChildren(
     el('div', { class: 'big-note' }, p.mode === 'delta'
-      ? `${p.changed.length} changed item(s) since ${fmtDate(p.since)}${p.changedByLanguage && Object.keys(p.changedByLanguage).length ? `: ${Object.entries(p.changedByLanguage).map(([l, n]) => `${l} ${n}`).join(' · ')}` : ''}`
-      : `${inc.length} includes ready`),
+      ? `${nOf(p.changed.length, 'changed item')} since ${fmtDate(p.since)}${p.changedByLanguage && Object.keys(p.changedByLanguage).length ? `: ${Object.entries(p.changedByLanguage).map(([l, n]) => `${l} ${n}`).join(' · ')}` : ''}`
+      : `${inc.length} includes planned`),
     ...summaryTags(p),
-    p.alreadyLocal ? el('span', { class: 'tag ancestor', title: 'Sitecore defaults and your serialized items that already exist locally with the same ID' }, isCopy() ? `${p.alreadyLocal} already in ${$('target').value}` : `${p.alreadyLocal} already on your machine`) : '',
+    p.alreadyLocal ? el('span', { class: 'tag ancestor', title: 'Already there with the same ID, so left out' }, isCopy() ? `${p.alreadyLocal} already in ${$('target').value}` : `${p.alreadyLocal} already local`) : '',
     p.deletions && p.deletions.deleted.length ? el('span', { class: 'tag layout', title: p.deletions.deleted.map((d) => d.path).join('\n') }, `${p.deletions.deleted.length} deleted in cloud → Recycle Bin`) : '');
   const rows = inc.map((i) => el('tr', {},
     el('td', {}, el('span', { class: `tag ${i.kind}` }, label(i.kind, 1))),
@@ -697,6 +853,8 @@ function setBusy(b) {
   c.classList.toggle('hidden', !b);
   c.disabled = false;
   c.textContent = 'Cancel';
+  $('syncReason').classList.toggle('hidden', b || $('syncReason').classList.contains('hidden'));
+  if (!b) { updateActions(); if (state.connected) checkLocal({ quiet: true }); }
 }
 
 async function cancelRun() {
@@ -722,6 +880,7 @@ function step(id, status, detail) {
 
 function onEvent(e) {
   if (e.type === 'log') logLine(e);
+  if (e.type === 'login') { onLoginEvent(e).catch((err) => toast(err.message, 'err')); return; }
   if (e.type === 'step' && e.id !== 'prepare') step(e.id, e.status, e.detail);
   if (e.type === 'report') renderReport(e.report);
   if (e.type === 'cancelled') logLine({ level: 'warn', message: e.message, at: e.at });
@@ -773,7 +932,7 @@ function renderReport(rep) {
         el('tbody', {}, rep.issues.map((i) => el('tr', { class: `sev-${i.severity}` },
           el('td', {}, el('span', { class: 'tag' }, TYPE_LABEL[i.type] || i.type)),
           el('td', { class: 'path' }, i.path || '—', i.id ? el('div', { class: 'ops' }, `ID ${i.id}`) : '', i.templateId ? el('div', { class: 'ops' }, `template ${i.templateId}`) : ''),
-          el('td', {}, i.detail),
+          el('td', {}, i.detail, i.more ? el('div', { class: 'ops', title: i.more }, i.more) : ''),
           el('td', { class: 'fix' }, i.fix || '')))))
       : el('div', { class: 'empty small' }, rep.kind === 'copy' ? 'Nothing needed attention. Everything selected was copied.' : 'Nothing needed attention. Everything selected was synced.'));
 }
@@ -785,7 +944,7 @@ async function saveReport() {
 async function offerLegacyCleanup(info) {
   if (!info.legacy) return;
   const mb = (info.legacy.bytes / 1048576).toFixed(1);
-  if (window.confirm(`An older DevSync version created "${info.legacy.path}" inside your project (${mb} MB). DevSync now keeps its files outside your repo, and your profiles were moved over.\n\nDelete the old folder from your project?`)) {
+  if (await askConfirm({ title: 'Remove the old .devsync folder?', text: `An older DevSync version created "${info.legacy.path}" inside your project (${mb} MB). DevSync now keeps its files outside your repo, and your profiles were moved over.`, ok: 'Delete the old folder', danger: true })) {
     try { await call(api.removeLegacy); toast('Removed the old .devsync folder from your project.', 'ok'); } catch (e) { toast(e.message, 'err'); }
   }
 }
@@ -793,11 +952,11 @@ async function offerLegacyCleanup(info) {
 // ---------- conflicts ----------
 function showConflicts(list) {
   const total = list.reduce((a, c) => a + (c.localItems || 1), 0);
-  $('conflictIntro').textContent = `${list.length} path(s) exist in your local CM with a different item ID than in the cloud, usually because the local site or folder was created separately. SCS can't push over them. ${total} local item(s) are affected.`;
+  $('conflictIntro').textContent = `${list.length} path${list.length === 1 ? '' : 's'} already exist locally with a different ID, so the cloud items can't be pushed over them (${total} local item${total === 1 ? '' : 's'}).`;
   $('conflictList').replaceChildren(...list.map((c) => el('div', { class: 'conflict-row' },
     el('span', { class: `tag ${c.kind}` }, label(c.kind === 'content' ? 'content' : c.kind, 1)),
     el('div', {}, el('div', { class: 'p' }, c.path), el('div', { class: 'ids' }, `local ${c.localId} · cloud ${c.cloudId}`)),
-    el('span', { class: 'n' }, c.localItems != null ? `${c.localItems} local item(s)` : ''))));
+    el('span', { class: 'n' }, c.localItems != null ? nOf(c.localItems, 'local item') : ''))));
   $('conflictTplWarn').classList.toggle('hidden', !list.some((c) => c.kind === 'template' || c.kind === 'layout'));
   const d = $('conflictDialog');
   d.returnValue = '';
@@ -816,14 +975,17 @@ function wire() {
   $('welcomeOpen').addEventListener('click', pickProject);
   $('connPill').addEventListener('click', () => $('connDialog').showModal());
   $('authMode').addEventListener('click', (e) => { const m = e.target.dataset && e.target.dataset.mode; if (m) setAuthMode(m); });
-  $('source').addEventListener('change', () => { state.connected = false; renderConn(); setStatus(''); loadRememberedCreds(); });
+  $('source').addEventListener('change', () => { state.connected = false; state.connectError = null; state.local = null; renderConn(); setStatus(''); loadRememberedCreds(); updateActions(); });
   $('target').addEventListener('change', () => { saveSettings({ lastTarget: $('target').value }); state.planned = null; renderConn(); renderMode(); if (state.connected) checkLocal(); });
   $('doctorBtn').addEventListener('click', openDoctor);
+  $('readyCmdCopy').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText($('readyCmdText').textContent); $('readyCmdCopy').textContent = 'Copied'; }
+    catch { $('readyCmdCopy').textContent = 'Select and copy'; }
+    setTimeout(() => { $('readyCmdCopy').textContent = 'Copy'; }, 1500);
+  });
   $('reloginBtn').addEventListener('click', startRelogin);
-  $('localWarnAgain').addEventListener('click', checkLocal);
-  $('localWarnDoctor').addEventListener('click', openDoctor);
   // Coming back to DevSync (e.g. after logging in in a terminal): pick up a changed login.
-  window.addEventListener('focus', () => refreshAfterLogin(false));
+  window.addEventListener('focus', () => { refreshAfterLogin(false); if (Array.isArray(state.local) && state.local.length) checkLocal({ quiet: true }); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshAfterLogin(false); });
   $('doctorLink').addEventListener('click', openDoctor);
   $('doctorAgain').addEventListener('click', openDoctor);
@@ -837,6 +999,7 @@ function wire() {
     const p = (state.project?.profiles || []).find((x) => x.name === e.target.value);
     saveSettings({ lastProfile: e.target.value });
     if (p) applyProfile(p); else renderLastSync(null);
+    $('deleteProfile').classList.toggle('hidden', !e.target.value);
   });
   $('saveProfile').addEventListener('click', saveProfile);
   $('deleteProfile').addEventListener('click', deleteProfile);
@@ -856,11 +1019,16 @@ async function externalCommand(cmd) {
   if (!cmd || typeof cmd !== 'object') return;
   await started;
   if (cmd.type === 'reconnect') {
+    // Only this project's user.json counts, and not while DevSync runs the login itself.
+    const norm = (x) => String(x || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+    if (cmd.file && state.project && norm(cmd.file) !== `${norm(state.project.root)}/.sitecore/user.json`) return;
+    if (state.login) return;
     // After a CLI login (user.json changed): reload the environments, then reconnect.
     if (state.project && !state.busy) { lastRefresh = 0; await refreshAfterLogin(!!cmd.force || !state.connected); }
     return;
   }
   if (cmd.type === 'doctor') { await openDoctor(); return; }
+  if (cmd.type === 'login') { if (!state.login) await startLogin(); return; }
   if (cmd.type !== 'sync') return;
   if (state.busy) { toast('A sync is running. Try again when it finishes.', 'err'); return; }
   if (!state.project) { toast('Open your project first.', 'err'); return; }
@@ -993,7 +1161,7 @@ async function startInner() {
   setAuthMode(state.settings.authMode || 'cli', false);
   let info = null;
   try { info = await call(api.lastProject); } catch (e) { toast(e.message, 'err'); }
-  if (!info) { $('welcome').classList.remove('hidden'); return; }
+  if (!info) { $('welcome').classList.remove('hidden'); updateActions(); return; }
   applyProject(info);
   const prof = (info.profiles || []).find((p) => p.name === state.settings.lastProfile);
   if (prof) applyProfile(prof);

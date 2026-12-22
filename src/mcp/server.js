@@ -20,7 +20,7 @@ const { runHealthCheck, formatChecks } = require('../core/doctor');
 const { loadLastReport } = require('../core/report');
 const { preflightLocal, preflightError } = require('../core/preflight');
 
-const VERSION = '0.22.0';
+const VERSION = '0.24.2';
 const SCOPE = z.enum(['SingleItem', 'ItemAndChildren', 'ItemAndDescendants']);
 const ITEMS = z.array(z.object({
   path: z.string().describe('Sitecore item path, e.g. /sitecore/content/Acme/Home/Products'),
@@ -75,7 +75,7 @@ function createDevSyncMcpServer({ projectRoot, fetchLocal = fetch, fetchImpl = f
     return {
       name, source, target, language: 'en',
       selections: items.map((i) => { const r = resolved.get(i.path); return { id: r.id, path: r.path, name: r.path.split('/').pop(), scope: i.scope || 'ItemAndDescendants' }; }),
-      dependencies: includeMedia ? {} : { media: false },
+      dependencies: { media: !!includeMedia },
       pushMode: 'safe', includeAncestors: true, onConflict: 'skip', mask: { enabled: false },
     };
   }

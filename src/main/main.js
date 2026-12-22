@@ -7,27 +7,6 @@ const { createHost } = require('../host/handlers');
 
 let win;
 
-// Re-login in a console window (to pick another organization), then reconnect when the CLI
-// rewrites .sitecore/user.json. Returns false where no console can be opened (DevSync then
-// shows the commands instead).
-function startLoginWindow(root, commands) {
-  const { spawn } = require('child_process');
-  try {
-    if (process.platform === 'win32') {
-      spawn('cmd.exe', ['/c', 'start', '"DevSync: Sitecore login"', 'powershell', '-NoExit', '-Command', commands], { cwd: root, detached: true, stdio: 'ignore', windowsHide: false }).unref();
-    } else if (process.platform === 'darwin') {
-      const script = `tell application "Terminal" to do script "cd ${JSON.stringify(root).slice(1, -1)} && ${commands.replace(/; /g, ' && ').replace(/"/g, '\\"')}"`;
-      spawn('osascript', ['-e', script, '-e', 'tell application "Terminal" to activate'], { detached: true, stdio: 'ignore' }).unref();
-    } else return false;
-  } catch { return false; }
-  const file = path.join(root, '.sitecore', 'user.json');
-  let timer = null;
-  const onChange = () => { clearTimeout(timer); timer = setTimeout(() => { if (win && !win.isDestroyed()) win.webContents.send('ui:command', { type: 'reconnect', force: true }); }, 1500); };
-  fs.watchFile(file, { interval: 2000 }, onChange);
-  setTimeout(() => fs.unwatchFile(file, onChange), 15 * 60 * 1000).unref(); // stop watching after 15 minutes
-  return true;
-}
-
 // App settings (last project, endpoints, auth mode, profile) so DevSync reopens where you left off.
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 function readSettings() { try { return JSON.parse(fs.readFileSync(settingsFile(), 'utf8')); } catch { return {}; } }
@@ -66,7 +45,7 @@ const host = createHost({
   },
   // Electron's net.fetch uses the OS certificate store, so the local dev cert (mkcert) is trusted.
   fetchLocal: (u, o) => net.fetch(u, o),
-  startLogin: (root, { logout, login }) => startLoginWindow(root, `${logout}; ${login}`),
+  openExternal: (u) => shell.openExternal(u),
   send: (channel, payload) => { if (win && !win.isDestroyed()) win.webContents.send(channel, payload); },
   openPath: (p) => shell.openPath(p),
   saveReportPath: async (name) => {
