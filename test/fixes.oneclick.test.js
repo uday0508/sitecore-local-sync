@@ -86,3 +86,58 @@ test('Check setup puts the right button on each problem', async () => {
   assert.equal(by['local-cm'].action, undefined, 'covered by Start Docker');
   assert.equal(by['local-cm'].fix, 'Starts with Docker (above).');
 });
+
+// ---- After the 31 Dec report: proxy 404s, slow first starts, base images, Docker errors --------
+const { dockerReasonFrom } = require('../src/core/fixes');
+const { preflightLocal } = require('../src/core/preflight');
+const { AuthoringClient } = require('../src/core/graphql');
+
+test('a slow CM ("dependency failed to start") is waited for, then "up" runs again', async () => {
+  const root = proj();
+  let ups = 0; let healthy = false;
+  const run = async (cmd, args, opts = {}) => {
+    if (args[0] === 'info') return { code: 0 };
+    if (args.join(' ') === 'compose up -d') { ups++; if (ups === 1) { opts.onLine('dependency failed to start: container honda-cm-1 is unhealthy', 'err'); setTimeout(() => { healthy = true; }, 5); return { code: 1 }; } return { code: 0 }; }
+    return { code: 0 };
+  };
+  const r = await runFix('containers-up', { root, run, pollMs: 2, waitMs: 2000, localHost: 'https://xmcloudcm.localhost', fetchLocal: async () => ({ status: healthy ? 200 : 404 }) });
+  assert.equal(ups, 2); assert.match(r.message, /CM answers/);
+});
+
+test('other "up" failures say why: port in use, Linux containers, missing .env value', async () => {
+  assert.match(dockerReasonFrom(['Error response from daemon: ports are not available: exposing port TCP 0.0.0.0:443 -> 0.0.0.0:0: listen tcp 0.0.0.0:443: bind: An attempt was made to access a socket']), /Port 443 is in use \(often IIS: run "iisreset \/stop"\)/);
+  assert.match(dockerReasonFrom(['Error: Bind for 0.0.0.0:8984 failed: port is already allocated']), /^Port 8984 is in use\. Free it/);
+  assert.match(dockerReasonFrom(['no matching manifest for linux/amd64 in the manifest list entries']), /Switch it to Windows containers/);
+  assert.match(dockerReasonFrom(['WARN[0000] The "SITECORE_ADMIN_PASSWORD" variable is not set. Defaulting to a blank string.']), /init\.ps1/);
+  const root = proj();
+  const run = async (cmd, args, opts = {}) => { if (args[0] === 'info') return { code: 0 }; opts.onLine && opts.onLine('Error response from daemon: ports are not available: exposing port TCP 0.0.0.0:443', 'err'); return { code: 1 }; };
+  await assert.rejects(runFix('containers-up', { root, run, pollMs: 1, waitMs: 50 }), /Starting the containers failed\. Port 443 is in use/);
+});
+
+test('Pull newest images rebuilds on the newest base images (build --pull), then starts', async () => {
+  const root = proj();
+  const m = machine({ dockerRunning: true });
+  await runFix('images-pull', ctx(root, m));
+  assert.deepEqual(m.lines().filter((l) => l.startsWith('docker compose')), ['docker compose pull --ignore-buildable', 'docker compose build --pull', 'docker compose up -d']);
+});
+
+test('a 404 from the local proxy means "CM not up yet", not "answers"', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pf404-'));
+  const project = { root: dir, userJson: { endpoints: { local: { host: 'https://xmcloudcm.localhost', allowWrite: true } } } };
+  const problems = await preflightLocal({ project, target: 'local', fetchLocal: async () => ({ status: 404 }), exec: async () => ({ code: 0, stdout: '' }) });
+  assert.deepEqual(problems.map((p) => p.id), ['cm-no-route']);
+
+  const c = new AuthoringClient({ host: 'https://xmcloudcm.localhost', tokenProvider: { getToken: async () => 't' }, fetchImpl: async () => ({ status: 404, ok: false, text: async () => '404 page not found' }) });
+  await assert.rejects(c.listSites(), /local CM isn't serving the Authoring API yet/);
+});
+
+test('Check setup: proxy 404 → "isn\'t up yet" with Start containers (not Log in)', async () => {
+  const root = proj();
+  const project = { root, sitecoreJson: {}, userJson: { endpoints: { local: { host: 'https://xmcloudcm.localhost', allowWrite: true } } }, endpoints: [{ name: 'local', kind: 'local', host: 'https://xmcloudcm.localhost' }], hasToolManifest: true, hasUserJson: true };
+  const exec = async (cmd, args) => (args[0] === 'ps' ? { code: 0, stdout: 'honda-cm-1\thonda-xmcloud-cm:latest\tUp 3 minutes (health: starting)\n', stderr: '' } : { code: 1, stdout: '', stderr: '' });
+  const cli = async (args) => (args.includes('--version') ? '6.0.23' : 'Sitecore.DevEx.Extensibility.Serialization\nSitecore.DevEx.Extensibility.XMCloud');
+  const r = await runHealthCheck({ project, target: 'local', exec, cli, fetchLocal: async () => ({ status: 404 }), localClient: { listSites: async () => { throw new Error('should not be called'); } }, now: Date.parse('2026-12-31T00:00:00Z') });
+  const cm = r.checks.find((c) => c.id === 'local-cm');
+  assert.equal(cm.status, 'fail'); assert.match(cm.detail, /isn't up yet/);
+  assert.equal(cm.action.id, 'containers-up');
+});

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.2
+
+- **Local CM "404" read correctly.** When the local proxy (Traefik) has no healthy CM to send requests to, it answers 404. DevSync used to count that as "the CM answers" and then blamed the login. Now Check setup and the Sync card say the CM isn't up yet and offer **Start containers**.
+- **Pull newest images really updates the base image.** Your CM image is built FROM the Sitecore base image, so pulling alone didn't refresh it. The fix now pulls, rebuilds with `docker compose build --pull`, then restarts the containers.
+- **Starting containers copes with a slow first start.** If `docker compose up -d` gives up because the CM isn't healthy yet, DevSync waits for the CM and runs it again for the rest.
+- **Clear reasons when containers don't start:** port in use (with the IIS hint), Docker on Linux containers, a missing `.env` value, a full disk, or the registry refusing the download, instead of just "failed".
+
 ## 0.4.1
 
 - **Click to fix.** Check setup shows a button next to each problem DevSync can fix by itself: **Start Docker** (opens Docker Desktop, switches to Windows containers if needed, starts your containers and waits for the CM), **Start containers**, **Log in**, **Restore CLI**, **Install plugins**, **Update CLI**, **Trust certificate**, **Connect local CM**, **Pull newest images** and **Show CM log**. **Fix all** runs every fix that doesn't need asking, then the login. The problem banner on the Sync card has the same buttons. Changes to repo files (CLI update) and multi-GB downloads (new images) ask first. Command output goes to the Log tab.

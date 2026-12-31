@@ -10,7 +10,7 @@
  *   plugins-install  dotnet sitecore plugin init --overwrite
  *   docker-start     start Docker Desktop (Windows containers), then the project's containers
  *   containers-up    docker compose up -d, then wait for the CM
- *   images-pull      docker compose pull + up -d                                            (asks first)
+ *   images-pull      docker compose pull + build --pull + up -d (newest base images)          (asks first)
  *   cert-trust       mkcert -install
  *   local-connect    dotnet sitecore connect … -n <local>
  *   cm-logs          docker compose logs --tail 200 cm  (into the log)
@@ -29,7 +29,7 @@ const FIXES = {
   'plugins-install': { label: 'Install plugins' },
   'docker-start': { label: 'Start Docker' },
   'containers-up': { label: 'Start containers' },
-  'images-pull': { label: 'Pull newest images', confirm: 'Downloads the newest Sitecore images (several GB) and restarts your containers. This can take a while.' },
+  'images-pull': { label: 'Pull newest images', confirm: 'Downloads the newest Sitecore base images (several GB), rebuilds your images on them and restarts your containers. This can take a while.' },
   'cert-trust': { label: 'Trust certificate' },
   'local-connect': { label: 'Connect local CM' },
   'cm-logs': { label: 'Show CM log' },
@@ -52,6 +52,26 @@ function runProgram(cmd, args, { cwd, onLine = () => {}, timeoutMs = 10 * 60 * 1
     child.on('error', (e) => { clearTimeout(t); reject(e); });
     child.on('close', (code) => { clearTimeout(t); if (signal) signal.removeEventListener('abort', onAbort); resolve({ code: code === null ? 1 : code }); });
   });
+}
+
+/** The line in Docker's output that says what went wrong, rephrased when it's a known case. */
+function dockerReasonFrom(lines) {
+  const t = lines.join('\n');
+  const portLine = lines.find((l) => /ports are not available|address already in use|port is already allocated|Only one usage of each socket address/i.test(l));
+  if (portLine) {
+    const m = /(?:0\.0\.0\.0|127\.0\.0\.1|\[::\]|\blocalhost)?:(\d{2,5})\b/.exec(portLine);
+    const p = m ? m[1] : null;
+    return `Port ${p || '443'} is in use${!p || p === '443' || p === '80' ? ' (often IIS: run "iisreset /stop")' : ''}. Free it, then try again.`;
+  }
+  if (/no matching manifest|image operating system "windows" cannot be used on this platform|not supported on this platform/i.test(t)) return 'Docker is set to Linux containers. Switch it to Windows containers (Docker tray menu), then try again.';
+  if (/(unauthorized|denied|authentication required)[^\n]*scr\.sitecore\.com/i.test(t)) return 'Sitecore\'s image registry refused the download. Check your connection or proxy, then try again.';
+  if (/no space left on device|There is not enough space on the disk/i.test(t)) return 'The disk is full. Run "docker system prune" to free space, then try again.';
+  if (/variable is not set|required variable .* is missing|invalid interpolation format/i.test(t)) return 'Your .env file is missing a value. Run your project\'s init.ps1 once, then try again.';
+  return '';
+}
+function keyLine(lines) {
+  const l = [...lines].reverse().find((x) => /error|failed|denied|cannot|unable|unhealthy/i.test(x));
+  return l ? l.replace(/^.*?(Error response from daemon:|ERROR:|Error:)\s*/i, '').trim().slice(0, 200) : '';
 }
 
 /** The folder with the project's compose file (root, local-containers/ or docker/), or null. */
@@ -77,14 +97,23 @@ const sleep = (ms, signal) => new Promise((res, rej) => {
 async function runFix(id, ctx) {
   const { root, dotnet = 'dotnet', run = runProgram, onLine = () => {}, onProgress = () => {}, signal } = ctx;
   const pollMs = ctx.pollMs || 3000;
+  // Runs a program; on failure the error names the line that says why (not just the exit code).
   const sh = async (cmd, args, opts = {}) => {
     onLine(`> ${cmd} ${args.join(' ')}`, 'cmd');
+    const seen = [];
+    const tee = (l, k) => { seen.push(l); if (seen.length > 400) seen.splice(0, 200); onLine(l, k); };
     let r;
-    try { r = await run(cmd, args, { cwd: opts.cwd || root, onLine, signal, timeoutMs: opts.timeoutMs }); } catch (e) {
+    try { r = await run(cmd, args, { cwd: opts.cwd || root, onLine: tee, signal, timeoutMs: opts.timeoutMs }); } catch (e) {
       if (e.code === 'ENOENT') throw new Error(opts.missing || `"${cmd}" was not found.`);
       throw e;
     }
-    if (r.code !== 0 && !opts.allowFail) throw new Error(opts.failed || `"${cmd} ${args.slice(0, 3).join(' ')}" failed (exit ${r.code}). See the Log tab.`);
+    r.lines = seen;
+    if (r.code !== 0 && !opts.allowFail) {
+      const why = dockerReasonFrom(seen) || keyLine(seen);
+      const e = new Error(`${opts.failed || `"${cmd} ${args.slice(0, 3).join(' ')}" failed (exit ${r.code}).`}${why ? ` ${why}` : ' See the Log tab.'}`);
+      e.lines = seen; e.exitCode = r.code;
+      throw e;
+    }
     return r;
   };
   const dockerUp = async () => (await run('docker', ['info', '--format', '{{.OSType}}'], { cwd: root, onLine: () => {}, signal, timeoutMs: 20000 }).catch(() => ({ code: 1 }))).code === 0;
@@ -96,15 +125,26 @@ async function runFix(id, ctx) {
   const cmHealthy = async () => {
     if (!ctx.localHost || !ctx.fetchLocal) return true;
     const base = /^https?:\/\//i.test(ctx.localHost) ? ctx.localHost.replace(/\/+$/, '') : `https://${ctx.localHost}`;
-    try { const r = await ctx.fetchLocal(`${base}/healthz/live`, { method: 'GET', signal: AbortSignal.timeout(10000) }); return r.status < 500; } catch { return false; }
+    try { const r = await ctx.fetchLocal(`${base}/healthz/live`, { method: 'GET', signal: AbortSignal.timeout(10000) }); return r.status < 400; } catch { return false; } // 404 = proxy without a healthy CM
   };
+  // docker compose up -d. A dependency that isn't healthy yet (the CM's first start after new
+  // images is slow) makes "up" give up early: then wait for the CM and run "up" again for the rest.
   const containersUp = async () => {
     const dir = composeDir(root);
     if (!dir) throw new Error('No docker-compose.yml found in the project. Run ./up.ps1 yourself.');
     onProgress('Starting containers…');
-    await sh('docker', ['compose', 'up', '-d'], { cwd: dir, timeoutMs: 45 * 60 * 1000, failed: 'Starting the containers failed. See the Log tab.' });
+    let r = await sh('docker', ['compose', 'up', '-d'], { cwd: dir, timeoutMs: 45 * 60 * 1000, allowFail: true });
+    const slow = (lines) => /dependency failed to start|is unhealthy|did not become healthy/i.test(lines.join('\n'));
+    if (r.code !== 0 && !slow(r.lines)) {
+      throw new Error(`Starting the containers failed. ${dockerReasonFrom(r.lines) || keyLine(r.lines) || 'See the Log tab.'}`);
+    }
     onProgress('Waiting for the CM (first start can take a few minutes)…');
-    if (!(await waitFor(cmHealthy, ctx.waitMs || 10 * 60 * 1000, 'Waiting for the CM…'))) throw new Error('The containers started, but the CM did not answer within 10 minutes. Run "docker compose logs cm".');
+    if (!(await waitFor(cmHealthy, ctx.waitMs || 10 * 60 * 1000, 'Waiting for the CM…'))) throw new Error('The containers started, but the CM did not answer within 10 minutes. Click "Show CM log" to see why.');
+    if (r.code !== 0) {
+      onProgress('Starting the remaining containers…');
+      r = await sh('docker', ['compose', 'up', '-d'], { cwd: dir, timeoutMs: 15 * 60 * 1000, allowFail: true });
+      if (r.code !== 0) throw new Error(`The CM is up, but some containers didn't start. ${dockerReasonFrom(r.lines) || keyLine(r.lines) || 'See the Log tab.'}`);
+    }
   };
 
   switch (id) {
@@ -154,10 +194,14 @@ async function runFix(id, ctx) {
     case 'images-pull': {
       const dir = composeDir(root);
       if (!dir) throw new Error('No docker-compose.yml found in the project.');
+      // Your CM (and other Sitecore) images are built FROM the Sitecore base images, so pulling
+      // alone doesn't refresh them: pull the ready-made ones, then rebuild with --pull.
       onProgress('Downloading the newest images…');
       await sh('docker', ['compose', 'pull', '--ignore-buildable'], { cwd: dir, timeoutMs: 90 * 60 * 1000, allowFail: true });
+      onProgress('Rebuilding your images on the newest Sitecore base images…');
+      await sh('docker', ['compose', 'build', '--pull'], { cwd: dir, timeoutMs: 120 * 60 * 1000, failed: 'Rebuilding the images failed.' });
       await containersUp();
-      return { message: 'Newest images pulled and containers restarted.' };
+      return { message: 'Images updated to the newest base image, and the containers restarted.' };
     }
     case 'cert-trust':
       await sh('mkcert', ['-install'], { missing: 'mkcert was not found. Run your project\'s init.ps1 (it installs mkcert), then try again.' });
@@ -179,4 +223,4 @@ async function runFix(id, ctx) {
   }
 }
 
-module.exports = { runFix, runProgram, composeDir, action, FIXES };
+module.exports = { runFix, runProgram, composeDir, action, FIXES, dockerReasonFrom };

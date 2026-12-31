@@ -201,6 +201,7 @@ async function checkLocalCm(project, target, fetchLocal, localClient) {
       : result('local-cm', 'Local CM', 'fail', `${base} did not answer.`, 'Run ./up.ps1, wait for the CM, then check again.');
   }
   if (res.status >= 500) return result('local-cm', 'Local CM', 'warn', `${base} returns HTTP ${res.status}; it may still be starting.`, 'Wait a minute. If it stays, run "docker compose logs cm".');
+  if (res.status === 404) return result('local-cm', 'Local CM', 'fail', `${base} isn't up yet: the proxy has no healthy CM to route to (404).`, 'Start or restart the containers, then wait for the CM.');
   if (!localClient) return result('local-cm', 'Local CM', 'ok', `${base} answers`);
   try {
     const sites = await localClient.listSites();
@@ -250,12 +251,12 @@ function attachActions(checks, project) {
     else if (c.id === 'local-cm') {
       if (/No local CM endpoint/i.test(d)) id = 'local-connect';
       else if (/certificate/i.test(d)) id = 'cert-trust';
-      else if (/did not answer/i.test(d)) {
+      else if (/did not answer|isn't up yet/i.test(d)) {
         id = dockerOk && hasCompose ? 'containers-up' : null;
         if (!dockerOk && by.docker && by.docker.status === 'fail' && /not running/i.test(by.docker.detail || '')) c.fix = 'Starts with Docker (above).';
       }
       else if (/HTTP 5\d\d/i.test(d) && hasCompose) id = 'cm-logs';
-      else if (/Authoring API failed/i.test(d)) id = 'login';
+      else if (/Authoring API failed/i.test(d)) id = /\b404\b|not serving/i.test(d) ? (hasCompose ? 'containers-up' : null) : 'login';
     } else if (c.id === 'base-image' && /docker compose pull/i.test(c.fix || '') && hasCompose) id = 'images-pull';
     if (id) c.action = action(id);
   }

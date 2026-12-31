@@ -19,11 +19,15 @@ const CM_NAME = /(^|[-_])cm([-_]\d+)?$/i;
 
 const baseUrl = (host) => (/^https?:\/\//i.test(host) ? host : `https://${host}`).replace(/\/+$/, '');
 
-/** Any HTTP answer from the host counts as reachable. Returns { ok, status, cert, error }. */
+/**
+ * Any HTTP answer from the host counts as reachable (ok). `ready` is stricter: the CM itself
+ * answered. Locally a 404 comes from the proxy (Traefik) when it has no healthy CM to route to.
+ * Returns { ok, ready, status, cert, error }.
+ */
 async function probeHost(host, fetchImpl = fetch, timeoutMs = 10000) {
   try {
     const res = await fetchImpl(`${baseUrl(host)}/healthz/live`, { method: 'GET', signal: AbortSignal.timeout(timeoutMs) });
-    return { ok: res.status < 500, status: res.status };
+    return { ok: res.status < 500, ready: res.status < 400, status: res.status };
   } catch (e) {
     const cert = e.code === 'LOCAL_CERT_UNTRUSTED' || /certificate|CERT_|SELF_SIGNED/i.test(`${e.code} ${e.message} ${e.cause && e.cause.code}`);
     return { ok: false, cert, error: (e.cause && e.cause.code) || (e.name === 'TimeoutError' ? 'no answer' : e.message) };
@@ -88,7 +92,8 @@ async function preflightLocal({ project, target, fetchLocal = fetch, exec = exec
     problems.push(problem('allow-write', 'Local endpoint is read-only', 'Reconnect it with write access.', { cmd: connectCmd(baseUrl(ep.host), target), detail: `"${target}" in .sitecore/user.json has no allowWrite, so the Sitecore CLI refuses to push to it.` }));
   }
   const p = await probeHost(ep.host, fetchLocal, timeoutMs);
-  if (p.ok) return problems;
+  if (p.ready) return problems;
+  if (p.status === 404) { problems.push(problem('cm-no-route', "Local CM isn't up yet", 'Its container is starting or unhealthy. DevSync checks again by itself.', { detail: `${baseUrl(ep.host)} answers 404 from the proxy (Traefik): no healthy CM to route to.` })); return problems; }
   if (p.cert) problems.push(problem('certificate', 'Local certificate not trusted', 'Trust the mkcert certificate, then check again.', { cmd: 'mkcert -install', detail: `${baseUrl(ep.host)} uses a certificate this computer doesn't trust. In VS Code, the "devsync.localCaCertificate" setting can point at rootCA.pem.` }));
   else if (p.status >= 500) problems.push(problem('cm-starting', 'Local CM is still starting', 'Wait a minute. DevSync checks again by itself.', { detail: `${baseUrl(ep.host)} answers with HTTP ${p.status}.` }));
   else problems.push(await dockerReason(exec, baseUrl(ep.host)));

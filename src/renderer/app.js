@@ -795,7 +795,7 @@ function confirmCopy(profile, planned) {
 // One-click fixes (src/core/fixes.js). Labels for buttons, and what the banner says while one runs.
 const FIX_LABEL = { 'cli-restore': 'Restore CLI', 'cli-update': 'Update CLI', 'plugins-install': 'Install plugins', 'docker-start': 'Start Docker', 'containers-up': 'Start containers', 'images-pull': 'Pull newest images', 'cert-trust': 'Trust certificate', 'local-connect': 'Connect local CM', 'cm-logs': 'Show CM log', login: 'Log in', 'login-org': 'Log in again' };
 const FIX_PROGRESS = { 'cli-restore': 'Restoring the Sitecore CLI…', 'cli-update': 'Updating the Sitecore CLI…', 'plugins-install': 'Installing CLI plugins…', 'docker-start': 'Starting Docker…', 'containers-up': 'Starting your containers…', 'images-pull': 'Pulling the newest images…', 'cert-trust': 'Trusting the local certificate…', 'local-connect': 'Connecting your local CM…', 'cm-logs': 'Reading the CM log…' };
-const PREFLIGHT_FIX = { 'docker-down': 'docker-start', 'containers-down': 'containers-up', 'cm-down': 'containers-up', 'cm-unhealthy': 'cm-logs', certificate: 'cert-trust', cli: 'cli-restore', endpoint: 'local-connect', 'allow-write': 'local-connect' };
+const PREFLIGHT_FIX = { 'docker-down': 'docker-start', 'containers-down': 'containers-up', 'cm-down': 'containers-up', 'cm-no-route': 'containers-up', 'cm-unhealthy': 'cm-logs', certificate: 'cert-trust', cli: 'cli-restore', endpoint: 'local-connect', 'allow-write': 'local-connect' };
 const isLoginFix = (id) => id === 'login' || id === 'login-org';
 
 /** Run one fix on the host. Progress comes in as 'fix' events (see onEvent). */
@@ -821,7 +821,7 @@ async function runBannerFix(id) {
 }
 const FIX_CONFIRM = {
   'cli-update': 'Updates the Sitecore CLI in .config/dotnet-tools.json and the plugins in sitecore.json. Commit those files so your team gets the same version.',
-  'images-pull': 'Downloads the newest Sitecore images (several GB) and restarts your containers. This can take a while.',
+  'images-pull': 'Downloads the newest Sitecore base images (several GB), rebuilds your images on them and restarts your containers. This can take a while.',
 };
 
 const DOCTOR_LABELS = [['project', 'Project'], ['cli', 'Sitecore CLI'], ['plugins', 'CLI plugins'], ['login', 'Cloud login'], ['docker', 'Docker'], ['local-cm', 'Local CM'], ['base-image', 'CM base image']];

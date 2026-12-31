@@ -67,7 +67,12 @@ class AuthoringClient {
       await sleep(wait, this.signal);
       return this.query(query, variables, attempt + 1);
     }
-    if (res.status === 404) throw new Error(`No Authoring API found at ${this.endpoint} (404). Check that this endpoint is a SitecoreAI CM environment host (xmc-....sitecorecloud.io).`);
+    if (res.status === 404) {
+      const local = /\/\/([^/]*\.)?localhost(:\d+)?\//i.test(this.endpoint) || /\/\/127\.0\.0\.1/.test(this.endpoint);
+      throw new Error(local
+        ? `The local CM isn't serving the Authoring API yet (404 at ${new URL(this.endpoint).host}). It's probably still starting, or its container is unhealthy.`
+        : `No Authoring API found at ${this.endpoint} (404). Check that this endpoint is a SitecoreAI CM environment host (xmc-....sitecorecloud.io).`);
+    }
     if (res.status === 403) throw new Error('Access denied (403). Your login or automation client has no access to this environment.');
     let json; try { json = JSON.parse(text); } catch { throw new Error(`Authoring API returned non-JSON (${res.status}): ${text.slice(0, 200) || 'empty response'}`); }
     if (!res.ok && !json.data) throw new Error(`Authoring API error ${res.status}: ${text.slice(0, 300)}`);
