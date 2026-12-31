@@ -27,6 +27,7 @@ const TYPE_LABEL = {
   'language-added': 'Added language',
   'language-check': 'Check language',
   'media-skipped': 'Media not synced',
+  progressive: 'Smaller batches',
   'broken-clone': 'Clone source missing',
   'clone-unlinked': 'Clone not linked',
   'invalid-file': 'Skipped: invalid file',

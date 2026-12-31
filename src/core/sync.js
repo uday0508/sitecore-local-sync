@@ -14,7 +14,7 @@ const { discoverDependencies, DEFAULT_DEP_OPTIONS } = require('./dependencies');
 const { findChangedItems } = require('./delta');
 const { buildPlan, toModuleJson } = require('./plan');
 const { maskDirectory, DEFAULT_MASK_OPTIONS } = require('./mask');
-const { prepareWorkspace, assertSafeTargets, runCli, syncTokensBack, pushTokensInto, countYaml } = require('./workspace');
+const { prepareWorkspace, assertSafeTargets, runCli, syncTokensBack, pushTokensInto, countYaml, setPref, cliSupportsProgressive, setWorkspaceSerialization, workspaceSerialization } = require('./workspace');
 const { explainCliFailure, keyErrorLines } = require('./cliErrors');
 const { saveReport } = require('./report');
 const { loadManifest, saveManifest, itemsFromPulled, detectAfterPull, detectByIndex, mergeAfterDelta } = require('./manifest');
@@ -306,6 +306,13 @@ async function executeSync(project, profile, planned, {
     return e;
   };
 
+  const tooOldError = (e) => {
+    const err = new Error('The CM timed out preparing this many items. Update the Sitecore CLI to 6.0.23 or later so DevSync can pull in smaller batches.');
+    err.hint = 'Run "dotnet tool update sitecore.cli" in the project folder, or select fewer items.';
+    err.cliLines = keyErrorLines(recent); err.cause = e;
+    return err;
+  };
+
   // Conflict decisions: one answer per run, unless a policy is set.
   let policy = onConflict || profile.onConflict || 'ask';
   const handled = new Set();
@@ -544,6 +551,21 @@ async function executeSync(project, profile, planned, {
     const t = setTimeout(res, ms);
     if (sig) sig.addEventListener('abort', () => { clearTimeout(t); rej(new CancelledError()); }, { once: true });
   });
+  // A big sync can time out while the CM prepares item metadata in one request. Then switch to
+  // the CLI's progressive metadata pull (many small requests; CLI 6.0.23+), remember it for this
+  // project, and run the same step again.
+  const isMetadataTimeout = (e) => !!(e && e.idle) || /timed out|timeout|TaskCanceledException|The operation was canceled|504|Gateway Time-?out/i.test(recent.join('\n'));
+  let progressiveTurnedOn = false;
+  let progressiveTooOld = false;
+  const tryProgressive = (e, w) => {
+    if (!isMetadataTimeout(e) || workspaceSerialization(w, 'progressiveMetadataPull') !== undefined) return false;
+    if (cliSupportsProgressive(project.root) === false) { progressiveTooOld = true; return false; }
+    setWorkspaceSerialization(w, 'progressiveMetadataPull', true);
+    try { setPref(project.root, 'progressiveMetadataPull', true); } catch { /* still retry this run */ }
+    progressiveTurnedOn = true;
+    warn('The CM took too long to prepare the item data. Retrying in smaller batches (progressive metadata pull); DevSync keeps this on for this project.');
+    return true;
+  };
   let conflictsFound = [];
   let decisionTaken = null;
 
@@ -552,6 +574,9 @@ async function executeSync(project, profile, planned, {
     step('pull', 'running', profile.source);
     for (let attempt = 0; ; attempt++) {
       try { await run(ws, ['sitecore', 'ser', 'pull', '-n', profile.source]); break; } catch (e) {
+        if (isCancelled(e) || (signal && signal.aborted)) throw e;
+        if (tryProgressive(e, ws)) { step('pull', 'running', 'smaller batches'); fs.rmSync(ws.itemsDir, { recursive: true, force: true }); continue; }
+        if (progressiveTooOld) throw tooOldError(e);
         const cols = collisionsFromOutput(recent);
         if (!cols.length || attempt >= 5) throw explain(e, 'pull');
         for (const c of cols) {
@@ -679,6 +704,8 @@ async function executeSync(project, profile, planned, {
           if (integrity && !ids.length && !cols.length) {
             step('push', 'running', 'repairing item files');
             if (!(await repairIntegrity(recent.slice()))) throw explain(e, 'push');
+          } else if (tryProgressive(e, ws)) {
+            step('push', 'running', 'smaller batches');
           } else if (isTransient(recent) && transientRetries < 2) {
             transientRetries++;
             log(`The local CM didn't answer (${keyErrorLines(recent, 1)[0] || e.message}). Retrying the push in ${5 * transientRetries}s…`, 'warn');
@@ -770,6 +797,9 @@ async function executeSync(project, profile, planned, {
   }
 
   function finishReport(status, error, pulledFiles) {
+    if (progressiveTurnedOn && !issues.some((i) => i.type === 'progressive')) {
+      issues.push({ type: 'progressive', severity: 'info', path: '', detail: 'Timed out, so DevSync pulled in smaller batches (progressive metadata pull).', fix: 'Nothing to do. It stays on for this project.' });
+    }
     const report = {
       at: startedAt, durationMs: Date.now() - t0, status, error,
       project: project.root, profile: profile.name || 'Quick sync', source: profile.source, target: profile.target,

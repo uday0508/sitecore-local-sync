@@ -5,7 +5,7 @@ const path = require('path');
 const { projectDataDir } = require('./paths');
 
 /**
- * Profiles are saved sync sets (e.g. "Homepage + Products") shared by the team.
+ * Profiles are saved sync sets (e.g. "Homepage + Products").
  * They live in DevSync's app-data folder for the project (never in the repo) and contain no secrets.
  * Sync state (last successful sync per profile) lives next to them in state.json.
  */
@@ -20,7 +20,7 @@ function listProfiles(projectRoot) {
 }
 
 function saveProfile(projectRoot, profile) {
-  if (!profile || !profile.name) throw new Error('A profile needs a name.');
+  if (!profile || !profile.name || !String(profile.name).trim()) throw new Error('A profile needs a name.');
   const clean = sanitize(profile);
   const file = path.join(dir(projectRoot), 'profiles.json');
   const data = readFile(file, { profiles: [] });

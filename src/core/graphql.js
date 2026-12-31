@@ -271,6 +271,35 @@ class AuthoringClient {
   }
 }
 
+/**
+ * Items whose name contains `text`, under `rootId` (the master index). Tries the text as typed,
+ * then lower-case, then a full-text match, so "home", "Home" and "home page" all find "Home Page".
+ * Returns { items: [{ id, name, path, hasChildren, template, templateId }], more }.
+ */
+AuthoringClient.prototype.searchItems = async function searchItems({ rootId, text, limit = 50 }) {
+  const t = String(text || '').trim();
+  if (!t) return { items: [], more: false };
+  const tries = [['CONTAINS', t], ['CONTAINS', t.toLowerCase()], ['SEARCH', t]].filter((x, i, a) => a.findIndex((y) => y[0] === x[0] && y[1] === x[1]) === i);
+  for (const [type, value] of tries) {
+    const criteria = [`{ operator: MUST, criteriaType: ${type}, field: "_name", value: ${JSON.stringify(value)} }`];
+    if (rootId) criteria.push(`{ operator: MUST, field: "_path", value: ${JSON.stringify(normId(rootId))} }`);
+    const q = `query { search(query: {
+        index: "sitecore_master_index"
+        paging: { pageSize: ${limit * 3}, pageIndex: 0 }
+        searchStatement: { criteria: [ ${criteria.join(', ')} ] }
+      }) { totalCount results { innerItem { itemId name path hasChildren template { name templateId } } } } }`;
+    const data = await this.query(q);
+    const seen = new Map(); // one row per item, whatever the number of language versions
+    for (const r of (data.search && data.search.results) || []) if (r && r.innerItem) seen.set(normId(r.innerItem.itemId), shapeItem(r.innerItem, false));
+    const items = [...seen.values()].filter((it) => !rootId || normId(it.id) !== normId(rootId));
+    if (items.length) {
+      items.sort((a, b) => a.path.split('/').length - b.path.split('/').length || a.path.localeCompare(b.path));
+      return { items: items.slice(0, limit), more: items.length > limit || ((data.search && data.search.totalCount) || 0) > limit * 3 };
+    }
+  }
+  return { items: [], more: false };
+};
+
 /** Language names defined in the CM (children of /sitecore/system/Languages). */
 AuthoringClient.prototype.listLanguages = async function listLanguages() {
   const node = await this.getItemWithChildren({ path: '/sitecore/system/Languages' });

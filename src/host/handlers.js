@@ -34,6 +34,7 @@ const { runHealthCheck } = require('../core/doctor');
 const { preflightLocal, preflightError } = require('../core/preflight');
 const { guardUserJson } = require('../core/userJsonGuard');
 const { runLogin } = require('../core/login');
+const { runFix } = require('../core/fixes');
 const { isCancelled } = require('../core/util');
 const { decodeClaims } = require('../core/orgs');
 const { executeCopy, isCloudTarget, looksLikeProduction } = require('../core/copy');
@@ -59,6 +60,7 @@ function createHost(platform, factories = {}) {
     preflight: factories.preflightLocal || (platform.fetchLocal ? preflightLocal : null),
     doctor: factories.runHealthCheck || runHealthCheck,
     login: factories.runLogin || runLogin,
+    fix: factories.runFix || runFix,
   };
   const session = { project: null, client: null, sourceName: null, sourceAuth: null, orgHosts: [], abort: null, planned: null, plannedFor: null, running: null };
   let pendingConflict = null;
@@ -272,6 +274,18 @@ function createHost(platform, factories = {}) {
       if (!session.client) throw new Error('Connect to a source environment first.');
       return session.client.getItemWithChildren({ id, path: p, language });
     },
+    // Find items under the current tree root: an item ID finds that item, other text matches names.
+    'tree:search': async ({ text, root = '/sitecore/content' } = {}) => {
+      if (!session.client) throw new Error('Connect to a source environment first.');
+      const t = String(text || '').trim();
+      const guid = t.replace(/[{}-]/g, '');
+      if (/^[0-9a-f]{32}$/i.test(guid)) {
+        const it = await session.client.getItemWithChildren({ id: guid });
+        return { items: it ? [{ ...it, children: undefined }] : [], more: false };
+      }
+      const r = await session.client.getItemWithChildren({ path: root });
+      return session.client.searchItems({ rootId: r && r.id, text: t });
+    },
 
     'profiles:save': async ({ profile }) => { notWhileRunning(); saveProfile(needProject(), profile); return projectInfo(); },
     'profiles:delete': async ({ name }) => { notWhileRunning(); deleteProfile(needProject(), name); return projectInfo(); },
@@ -359,6 +373,32 @@ function createHost(platform, factories = {}) {
       try { localClient = tgt ? localClientFor(tgt) : null; } catch { localClient = null; }
       return make.doctor({ project, source: source || session.sourceName, target: tgt, dotnet: platform.dotnet, fetchLocal: platform.fetchLocal || fetch, localClient });
     },
+    // One-click fixes from Check setup and the problem banner. One at a time; progress arrives as
+    // 'fix' events and the commands' output in the log.
+    'doctor:fix': async ({ id, target } = {}) => {
+      const root = needProject();
+      notWhileRunning();
+      if (session.fixing) throw new Error('A fix is already running.');
+      const project = session.project;
+      const locals = project.endpoints.filter((e) => e.kind === 'local');
+      const local = locals.find((e) => e.name === target) || locals[0] || null;
+      const emit = (state, message) => platform.send('sync:event', { type: 'fix', id, state, message, at: new Date().toISOString() });
+      session.fixing = new AbortController();
+      emit('running', '');
+      try {
+        const r = await make.fix(id, {
+          root, dotnet: platform.dotnet, localHost: local ? local.host : null, localName: local ? local.name : 'local',
+          fetchLocal: platform.fetchLocal || fetch, onLine: cliLog, onProgress: (m) => emit('running', m), signal: session.fixing.signal,
+        });
+        session.project = load(root); // a fix can change user.json or the tool manifest
+        emit('done', r.message);
+        return r;
+      } catch (e) {
+        emit('failed', e.message);
+        throw e;
+      } finally { session.fixing = null; }
+    },
+    'doctor:cancelFix': async () => { if (session.fixing) session.fixing.abort(); return true; },
     'shell:open': async () => { await platform.openPath(projectDataDir(needProject())); return true; },
     'report:save': async ({ report }) => {
       const stamp = String(report.at).slice(0, 16).replace(/[:T]/g, '-');

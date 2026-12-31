@@ -14,7 +14,7 @@ Syncs only ever push to a `localhost` CM. A cloud environment is only written to
 
 DevSync opens as a **full editor tab** with the same three-column screen as the DevSync desktop app: pick content, sync to local, and live activity. It follows your VS Code color theme (dark, light or high contrast).
 
-- **Pick content.** A site switcher, a content tree with checkboxes, and a path box to jump anywhere.
+- **Pick content.** A site switcher (searchable when there are many sites), a content tree with checkboxes, and one box to **search by name or ID** in the current site or jump to a path.
 - **Sync to local.** A scope per item, *Only what changed since last sync*, *Mask personal data*, then **Sync to local**, **Preview first** or **Dry run**.
 - **Activity.** Live steps (Plan → Pull → Mask → Check → Push), the plan, a run report and the full log.
 - **All dependencies.** Templates, base templates, renderings, datasources, media and parent folders are found automatically. Items your local CM already has with the same ID, such as Sitecore's own templates, are skipped.
@@ -24,7 +24,8 @@ DevSync opens as a **full editor tab** with the same three-column screen as the 
 - **Conflict handling.** If a local item has the same path but a different ID, you choose: replace it (backed up first, then sent to the Recycle Bin) or keep it.
 - **Profiles.** Save a selection and rerun it. Profiles are shared with the desktop app.
 - **Pull latest for one file.** Right-click a serialized `.yml` item and choose **DevSync: Pull latest from cloud**.
-- **Check setup.** One click (or **DevSync: Check setup**) checks the Sitecore CLI and plugins, your login, Docker, the local CM's certificate and Authoring API, and the age of your local CM base image, each with a fix.
+- **Check setup.** One click (or **DevSync: Check setup**) checks the Sitecore CLI and plugins, your login, Docker, the local CM's certificate and Authoring API, and your local CM base image, each with a fix and, where DevSync can do it for you, a **Fix** button (Start Docker, Start containers, Log in, Restore CLI, Trust certificate…), plus **Fix all**. It warns when your local image is older than a behaviour change the cloud already has (like the 29 Nov 2026 `PipelineArgs` serialization change) and points at the code it affects.
+- **Big syncs don't time out.** If the CM times out preparing a large selection, DevSync retries in smaller batches (the CLI's progressive metadata pull) and keeps that on for the project.
 - **Copy to another cloud environment.** Pick a cloud environment as the target to copy content (for example dev → QA) with Sitecore's Content Transfer API, with all its dependencies and parent folders. Nothing in the target is deleted. Needs the Organization Admin or Owner role, or an automation client.
 - **AI agents.** DevSync's MCP server is registered for Copilot agent mode automatically (VS Code 1.101+), so you can ask *"sync the Products page to my local CM"*. **DevSync: Copy MCP server settings** gives you the config for Cursor, Claude and other MCP clients. Agents can't write to cloud environments.
 - **Safe runs.** Inputs are locked while a run is going. Cancel stops it at any point, and closing the tab or VS Code cancels it.

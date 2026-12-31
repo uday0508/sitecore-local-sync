@@ -344,7 +344,7 @@ body.locked .card-head .count::after { content: " · locked while running"; }
 /* ---------- check setup ---------- */
 dialog#doctorDialog { width: 720px; max-width: 92vw; }
 .doctor-list { display: flex; flex-direction: column; gap: 2px; max-height: 60vh; overflow: auto; }
-.doctor-row { display: grid; grid-template-columns: 22px 130px 1fr; gap: 10px; padding: 9px 4px; border-bottom: 1px solid var(--line); align-items: start; }
+.doctor-row { display: grid; grid-template-columns: 22px 130px 1fr auto; gap: 10px; padding: 9px 4px; border-bottom: 1px solid var(--line); align-items: start; }
 .doctor-row:last-child { border-bottom: 0; }
 .doctor-row .ico { font-weight: 700; text-align: center; border-radius: 50%; width: 20px; height: 20px; line-height: 20px; font-size: 12px; }
 .doctor-row.ok .ico { color: var(--ok); background: rgba(88,196,138,.13); }
@@ -411,3 +411,18 @@ dialog#askDialog { width: 460px; max-width: 92vw; }
 .ready-cmd code { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; min-width: 0; background: none; padding: 0; }
 .ready-cmd .link { font-size: 12px; flex: none; }
 #noSites b { font-size: 13px; color: var(--text); }
+
+/* Search results in the tree */
+.search-head { display: flex; align-items: center; gap: 10px; justify-content: space-between; padding: 4px 6px 8px; color: var(--muted); font-size: 12px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+.search-hit { position: relative; }
+.search-hit .hit-path { display: block; margin: -4px 0 4px 46px; font-size: 11px; color: var(--muted); font-family: var(--mono); text-align: left; max-width: calc(100% - 52px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.search-hit .hit-path:hover { color: var(--accent); }
+
+/* One-click fixes in Check setup */
+.doctor-row .fix-btn { align-self: center; white-space: nowrap; }
+.doctor-row .fix.muted { color: var(--muted); font-size: 12px; margin-top: 2px; }
+.fix-progress { font-size: 12px; color: var(--accent); margin-top: 4px; }
+.fix-progress.err { color: var(--danger); }
+.fix-progress.ok { color: var(--ok); }
+.fix-progress:not(.hidden):not(.err):not(.ok)::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 6px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -1px; }
+@keyframes spin { to { transform: rotate(360deg); } }

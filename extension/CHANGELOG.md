@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.1
+
+- **Click to fix.** Check setup shows a button next to each problem DevSync can fix by itself: **Start Docker** (opens Docker Desktop, switches to Windows containers if needed, starts your containers and waits for the CM), **Start containers**, **Log in**, **Restore CLI**, **Install plugins**, **Update CLI**, **Trust certificate**, **Connect local CM**, **Pull newest images** and **Show CM log**. **Fix all** runs every fix that doesn't need asking, then the login. The problem banner on the Sync card has the same buttons. Changes to repo files (CLI update) and multi-GB downloads (new images) ask first. Command output goes to the Log tab.
+
+## 0.4.0
+
+- **Search the content tree.** The box above the tree now searches by name (or item ID) within the current site. Results are tree rows: tick to sync, expand to browse, click the path to show it in the tree, Esc to go back. A `/path` still opens it directly.
+- **Local vs cloud base image.** Check setup now warns when your local CM base image is older than the cloud's 29 Nov 2026 base image (stricter `PipelineArgs` JSON serialization), lists where your C# code uses `PipelineArgs.CustomData`, and recognises the `PipelineArgs.DisableUnsafeSerialization` patch setting.
+- **Big syncs don't time out.** If the CM times out preparing item data, DevSync retries with the Sitecore CLI's progressive metadata pull (CLI 6.0.23+) and keeps it on for the project. With an older CLI you get a clear "update the CLI" message.
+
 ## 0.3.7
 
 - A 25-second demo of connect, pick, Sync to local and the report, at the top of this page.

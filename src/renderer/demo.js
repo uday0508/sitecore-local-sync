@@ -147,6 +147,12 @@
     connectEnvironment: () => okr(project()),
     connect: async () => { await wait(500); return { ok: true, data: { sites: [{ name: 'Acme Global', rootPath: '/sitecore/content/Acme/Acme Global' }, { name: 'Acme India', rootPath: '/sitecore/content/Acme/Acme India' }], endpoint: 'demo' } }; },
     children: async ({ id: i, path }) => { await wait(120); const x = i ? byId.get(i) : byPath.get(String(path).toLowerCase()); return okr(x ? shape(x, true) : null); },
+    searchTree: async ({ text, root = '/sitecore/content' }) => {
+      await wait(200);
+      const t = String(text).trim().toLowerCase(); const r = String(root).toLowerCase() + '/';
+      const hits = [...byPath.values()].filter((x) => String(x.path).toLowerCase().startsWith(r) && x.name.toLowerCase().includes(t)).sort((a, b) => a.path.split('/').length - b.path.split('/').length).slice(0, 50);
+      return okr({ items: hits.map((x) => shape(x, false)), more: false });
+    },
     saveProfile: ({ profile }) => { const k = profiles.findIndex((p) => p.name === profile.name); if (k >= 0) profiles[k] = profile; else profiles.push(profile); return okr(project()); },
     deleteProfile: ({ name }) => { const k = profiles.findIndex((p) => p.name === name); if (k >= 0) profiles.splice(k, 1); return okr(project()); },
     plan: (arg) => cancellable(async ({ profile, mode }) => {
@@ -157,6 +163,13 @@
       emit({ type: 'log', level: 'info', message: `Plan ready: ${current.plan.includes.length} includes` });
       return okr(current);
     }, arg),
+    runFix: async ({ id }) => {
+      const ev = (m) => listener && listener({ type: 'fix', id, state: 'running', message: m });
+      await wait(400); ev('Starting Docker Desktop…'); await wait(900); ev('Waiting for the CM…'); await wait(900);
+      listener && listener({ type: 'fix', id, state: 'done', message: 'Done' });
+      return okr({ message: 'Docker and your containers are running.' });
+    },
+    cancelFix: async () => okr(true),
     doctor: async () => {
       await wait(700);
       const checks = [

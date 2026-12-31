@@ -14,6 +14,8 @@ const { tokenOrg, orgMismatch, hostOrgKey } = require('./orgs');
  *   local-cm    the local CM answers over HTTPS with a trusted certificate, and its Authoring API works
  *   base-image  how old the Sitecore CM base image on this machine is. Cloud environments get the
  *               newest base image on every deployment, so an old local image can behave differently.
+ *               Known behaviour changes (BASE_IMAGE_CHANGES) are named, with the project's code that
+ *               they affect (see codeScan.js).
  *
  * Every external call goes through injectable functions (exec, cli, fetchLocal, localClient),
  * so the checks are testable without Docker, dotnet or a CM.
@@ -22,6 +24,8 @@ const { execFile } = require('child_process');
 const { runCli } = require('./workspace');
 const { cliSessionProvider } = require('./auth');
 const { resolveEndpoint, isLocalHost } = require('./project');
+const { scanProject } = require('./codeScan');
+const { action, composeDir } = require('./fixes');
 
 const STALE_DAYS = 30;
 const CM_IMAGE = /(sitecore-)?(xmcloud|sitecoreai)[\w.-]*-cm\b|[/_-]cm:/i;
@@ -110,14 +114,13 @@ async function checkLogin(project, source, fetchImpl) {
 }
 
 /** Docker, the running CM container, and the CM base image age. */
-async function checkDocker(exec, now) {
+async function checkDocker(exec, now, scan = () => null) {
   const ps = await exec('docker', ['ps', '--format', '{{.Names}}\t{{.Image}}\t{{.Status}}']);
   if (ps.missing) {
     return [result('docker', 'Docker', 'fail', 'Docker not found.', 'Install Docker Desktop, then restart DevSync.'),
       result('base-image', 'CM base image', 'skip', 'Skipped: Docker is not available.')];
   }
   if (ps.code !== 0) {
-    const why = firstLine(ps.stderr || ps.stdout) || 'no answer';
     return [result('docker', 'Docker', 'fail', 'Docker is not running.', 'Start Docker Desktop (Windows containers), then run ./up.ps1.'),
       result('base-image', 'CM base image', 'skip', 'Skipped: Docker is not running.')];
   }
@@ -126,10 +129,10 @@ async function checkDocker(exec, now) {
   const docker = cm
     ? result('docker', 'Docker', 'ok', `${cm.name} is running`)
     : result('docker', 'Docker', 'fail', 'No CM container is running.', 'Run ./up.ps1 in the project folder.');
-  return [docker, await checkBaseImage(exec, cm, now)];
+  return [docker, await checkBaseImage(exec, cm, now, scan)];
 }
 
-async function checkBaseImage(exec, cm, now) {
+async function checkBaseImage(exec, cm, now, scan = () => null) {
   // The newest Sitecore CM base image pulled to this machine. A project image (built FROM it)
   // can't tell its base age reliably, so the base images themselves are what we date.
   const list = await exec('docker', ['images', '--format', '{{.Repository}}:{{.Tag}}\t{{.CreatedAt}}']);
@@ -146,11 +149,44 @@ async function checkBaseImage(exec, cm, now) {
   if (!pick) return result('base-image', 'CM base image', 'skip', 'No Sitecore CM base image found on this machine.');
   const days = Math.floor((now - pick.created) / 86400000);
   const tag = pick.ref.split(':').pop();
-  if (days <= STALE_DAYS) return result('base-image', 'CM base image', 'ok', `${tag || pick.ref} · ${days === 1 ? '1 day' : days + ' days'} old`);
-  return result('base-image', 'CM base image', 'warn',
-    `${days} days old (${tag}); the cloud runs the newest one.`,
-    'Run "docker compose pull", then ./up.ps1.');
+  const age = `${tag || pick.ref} · ${days === 1 ? '1 day' : days + ' days'} old`;
+  const update = 'Run "docker compose pull", then ./up.ps1.';
+
+  // Behaviour changes the cloud already has. A local image from before one of them behaves like
+  // the old cloud, so code that breaks in the cloud can still work locally.
+  const behind = BASE_IMAGE_CHANGES.filter((c) => now >= c.date && pick.created < c.date);
+  const code = behind.length || BASE_IMAGE_CHANGES.some((c) => c.scan && now >= c.date) ? safeScan(scan) : null;
+  for (const c of behind) {
+    if (c.matchedBy && code && c.matchedBy(code)) continue; // a patch already gives the cloud's behaviour
+    const uses = c.uses && code ? c.uses(code) : '';
+    return result('base-image', 'CM base image', 'warn', `${days} days old · ${c.detail}${uses ? ` ${uses}` : ''}`, `${update}${c.fixAlso ? ` ${c.fixAlso}` : ''}`);
+  }
+  for (const c of BASE_IMAGE_CHANGES) {
+    const note = now >= c.date && c.note && code ? c.note(code) : null;
+    if (note) return result('base-image', 'CM base image', 'warn', note.detail, note.fix);
+  }
+  if (days <= STALE_DAYS) return result('base-image', 'CM base image', 'ok', age);
+  return result('base-image', 'CM base image', 'warn', `${days} days old (${tag}); the cloud runs the newest one.`, update);
 }
+
+function safeScan(scan) { try { return scan() || null; } catch { return null; } }
+const place = (u) => `${u.file.replace(/\\/g, '/')}:${u.line}`;
+
+/** Base-image changes that make an older local CM behave differently from the cloud. */
+const BASE_IMAGE_CHANGES = [
+  {
+    // SitecoreAI changelog, 29 Sep 2026: "Changes to JSON serialization in SitecoreAI".
+    date: Date.parse('2026-11-29T00:00:00Z'),
+    scan: true,
+    detail: 'older than the cloud\'s 29 Nov 2026 base image (stricter PipelineArgs JSON serialization).',
+    uses: (code) => code.customData.length ? `Your code uses PipelineArgs.CustomData (${code.customData.length}×, e.g. ${place(code.customData[0])}); it can work here and fail in the cloud.` : '',
+    fixAlso: 'Or set PipelineArgs.DisableUnsafeSerialization to true in a patch file.',
+    matchedBy: (code) => code.setting === true,
+    note: (code) => code.setting === false
+      ? { detail: `PipelineArgs.DisableUnsafeSerialization is false (${code.settingFile.replace(/\\/g, '/')}): a temporary fallback.`, fix: 'Fix the code that needs it, then remove the setting.' }
+      : null,
+  },
+];
 
 async function checkLocalCm(project, target, fetchLocal, localClient) {
   const ep = target && resolveEndpoint(project.userJson, target);
@@ -178,7 +214,8 @@ async function checkLocalCm(project, target, fetchLocal, localClient) {
  * Run every check. onCheck(result) is called as each one finishes, so a UI can fill in live.
  * Returns { checks, summary: { ok, warn, fail, skip }, healthy }.
  */
-async function runHealthCheck({ project, source, target, dotnet, fetchLocal = fetch, fetchImpl = fetch, localClient = null, exec = execCapture, cli, now = Date.now(), onCheck = () => {} }) {
+async function runHealthCheck({ project, source, target, dotnet, fetchLocal = fetch, fetchImpl = fetch, localClient = null, exec = execCapture, cli, now = Date.now(), onCheck = () => {}, scan }) {
+  const scanCode = scan || (() => scanProject(project.root));
   const cliRun = cli || ((args) => cliCapture(args, { cwd: project.root, dotnet }));
   const checks = [];
   const add = (list) => { for (const c of [].concat(list)) { checks.push(c); onCheck(c); } };
@@ -186,14 +223,44 @@ async function runHealthCheck({ project, source, target, dotnet, fetchLocal = fe
   await Promise.all([
     checkCli(cliRun, project.root).then(add),
     checkLogin(project, source, fetchImpl).then(add),
-    checkDocker(exec, now).then(add),
+    checkDocker(exec, now, scanCode).then(add),
     checkLocalCm(project, target || (project.endpoints.find((e) => e.kind === 'local') || {}).name, fetchLocal, localClient).then(add),
   ]);
   const order = ['project', 'cli', 'plugins', 'login', 'docker', 'local-cm', 'base-image'];
   checks.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+  attachActions(checks, project);
   const summary = { ok: 0, warn: 0, fail: 0, skip: 0 };
   for (const c of checks) summary[c.status]++;
   return { checks, summary, healthy: summary.fail === 0 };
+}
+
+/** The one-click fix for each problem DevSync can fix by itself (see fixes.js). */
+function attachActions(checks, project) {
+  const by = Object.fromEntries(checks.map((c) => [c.id, c]));
+  const dockerOk = by.docker && by.docker.status === 'ok';
+  const hasCompose = !!composeDir(project.root);
+  for (const c of checks) {
+    if (c.status === 'ok' || c.status === 'skip') continue;
+    const d = c.detail || '';
+    let id = null;
+    if (c.id === 'cli') id = c.status === 'fail' ? 'cli-restore' : 'cli-update';
+    else if (c.id === 'plugins' && c.status === 'fail') id = 'plugins-install';
+    else if (c.id === 'login') id = /different organization/i.test(d) ? 'login-org' : /No cloud environment/i.test(d) ? null : 'login';
+    else if (c.id === 'docker') id = /not running/i.test(d) ? 'docker-start' : /No CM container/i.test(d) && hasCompose ? 'containers-up' : null;
+    else if (c.id === 'local-cm') {
+      if (/No local CM endpoint/i.test(d)) id = 'local-connect';
+      else if (/certificate/i.test(d)) id = 'cert-trust';
+      else if (/did not answer/i.test(d)) {
+        id = dockerOk && hasCompose ? 'containers-up' : null;
+        if (!dockerOk && by.docker && by.docker.status === 'fail' && /not running/i.test(by.docker.detail || '')) c.fix = 'Starts with Docker (above).';
+      }
+      else if (/HTTP 5\d\d/i.test(d) && hasCompose) id = 'cm-logs';
+      else if (/Authoring API failed/i.test(d)) id = 'login';
+    } else if (c.id === 'base-image' && /docker compose pull/i.test(c.fix || '') && hasCompose) id = 'images-pull';
+    if (id) c.action = action(id);
+  }
+  // The login message already names the command; keep the row to one sentence.
+  if (by.login && by.login.status === 'fail') by.login.detail = String(by.login.detail).split(/(?<=\.)\s/)[0];
 }
 
 function parseDockerDate(s) {

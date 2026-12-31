@@ -67,6 +67,15 @@ const isCloud = cfg.cloudEnvs.includes(env);
 const readDb = () => (isCloud ? cfg.cloud : JSON.parse(fs.readFileSync(cfg.localDbFile, 'utf8')));
 const collision = (p, a, b) => { console.log(`${p} (${a}) attempted to be cached, but the cache already contained ${p} with different ID ${b}. Non-unique paths cannot be serialized. Please choose a different item name.`); process.exit(1); };
 
+// timeoutUnlessProgressive: a pull of the cloud fails with an HTTP timeout unless the workspace's
+// sitecore.json turns on progressiveMetadataPull (like a big metadata request timing out).
+if (op === 'pull' && cfg.timeoutUnlessProgressive && (cfg.cloudEnvs || []).includes(env)) {
+  let sj = {}; try { sj = JSON.parse(fs.readFileSync('sitecore.json', 'utf8')); } catch { /* none */ }
+  if (!(sj.serialization && sj.serialization.progressiveMetadataPull === true)) {
+    console.error('System.Threading.Tasks.TaskCanceledException: The request was canceled due to the configured HttpClient.Timeout of 100 seconds elapsing.');
+    process.exit(1);
+  }
+}
 if (op === 'pull') {
   const db = readDb();
   let n = 0;

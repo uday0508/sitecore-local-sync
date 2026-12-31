@@ -49,7 +49,7 @@
     <section class="card pane">
       <div class="card-head">
         <h2><span class="num">1</span> Pick content</h2>
-        <input class="search" id="pathInput" placeholder="Go to path…  /sitecore/content/…" spellcheck="false" />
+        <input class="search" id="pathInput" placeholder="Search by name or ID, or go to a /path" title="Type a name and press Enter to search this site. A path (/sitecore/…) opens it. Esc goes back." spellcheck="false" />
       </div>
       <div class="sites" id="sites"></div>
       <div class="tree" id="tree"><div class="empty">Connect to browse your content.</div></div>
@@ -253,6 +253,7 @@
       <div class="doctor-list" id="doctorList"></div>
       <div class="dialog-foot">
         <span class="status" id="doctorSummary"></span>
+        <button type="button" class="btn small primary hidden" id="doctorFixAll">Fix all</button>
         <button type="button" class="btn small" id="doctorAgain">Check again</button>
       </div>
     </form>

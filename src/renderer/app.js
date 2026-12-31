@@ -247,6 +247,11 @@ function blocker() {
   const src = $('source').value, tgt = $('target').value;
   const conn = () => $('connDialog').showModal();
   if (!state.project) return { kind: 'project', reason: 'Open your project to start', act: ['Open project', pickProject] };
+  if (state.fixing) {
+    const f = state.fixing;
+    if (f.state === 'failed') return { kind: 'fix', title: `${FIX_LABEL[f.id] || 'Fix'} didn't work`, fix: firstSentence(f.message, 160), banner: 'err', act: ['Try again', () => runBannerFix(f.id)], act2: ['Check setup', openDoctor], tip: f.message, localOnly: true };
+    return { kind: 'fix', banner: 'info', title: FIX_PROGRESS[f.id] || 'Fixing…', fix: f.message || 'This can take a few minutes. The output is in the Log tab.', act2: ['Cancel', () => api.cancelFix()], localOnly: true };
+  }
   if (state.login) {
     const l = state.login;
     if (l.state === 'failed') return { kind: 'login', title: "Login didn't finish", fix: firstSentence(l.message.replace(/^Login didn't finish:?\s*/i, '')) || 'Try again.', banner: 'err', cmd: (state.project && state.project.loginCommand) || '', act: ['Try again', () => startLogin({ switchOrg: l.switchOrg })], tip: l.message };
@@ -264,12 +269,15 @@ function blocker() {
       ? { kind: 'connect', title: 'Your Sitecore login expired', fix: 'Log in again to continue.', banner: 'err', act: ['Log in', () => startLogin()], tip: err }
       : { kind: 'connect', title: `Can't connect to ${src}`, fix: firstSentence(err), banner: 'err', act: ['Try again', () => connect()], act2: ['Settings', conn], tip: err };
   }
-  if (!tgt) return { kind: 'target', title: 'No local CM endpoint', fix: 'Connect your local CM in the project folder.', cmd: 'dotnet sitecore connect --ref xmcloud --cm https://xmcloudcm.localhost --allow-write true -n local', banner: 'err', act: ['Check again', () => refreshAfterLogin(true)] };
+  if (!tgt) return { kind: 'target', title: 'No local CM endpoint', fix: 'Connect your local CM in the project folder.', cmd: 'dotnet sitecore connect --ref xmcloud --cm https://xmcloudcm.localhost --allow-write true -n local', banner: 'err', act: [FIX_LABEL['local-connect'], () => runBannerFix('local-connect')], act2: ['Check again', () => refreshAfterLogin(true)] };
   if (isCopy() && tgt === src) return { kind: 'same', title: 'Source and target are the same', fix: 'Pick another target environment.', banner: 'warn', act: ['Change target', conn] };
   if (!isCopy() && state.local === 'checking') return { kind: 'checking', reason: 'Checking your local CM…', localOnly: true };
   if (!isCopy() && Array.isArray(state.local) && state.local.length) {
     const p = state.local[0];
-    return { kind: 'local', title: p.title || firstSentence(p.message), fix: p.fix || '', cmd: p.cmd, tip: p.detail, banner: 'err', localOnly: true, act: ['Check again', () => checkLocal()], act2: ['Check setup', openDoctor] };
+    const fixId = PREFLIGHT_FIX[p.id];
+    return { kind: 'local', title: p.title || firstSentence(p.message), fix: p.fix || '', cmd: p.cmd, tip: p.detail, banner: 'err', localOnly: true,
+      act: fixId ? [FIX_LABEL[fixId], () => runBannerFix(fixId)] : ['Check again', () => checkLocal()],
+      act2: fixId ? ['Check again', () => checkLocal()] : ['Check setup', openDoctor] };
   }
   if (!state.selections.size) return { kind: 'select', quiet: true }; // the empty selection list says it
   return null;
@@ -491,8 +499,39 @@ function markSite(path) {
   const box = $('sites'); if (box && box._showCurrent && document.activeElement?.id !== 'siteSearch') box._showCurrent();
 }
 
+// One box for both: a path opens it in the tree; an item ID or any other text searches the
+// current site (or folder) by name. Results are real tree rows: tick to sync, expand to browse.
+async function findOrGo(text) {
+  if (!state.connected) return;
+  if (text.startsWith('/')) return loadTreeRoot(text);
+  const root = state.treeRoot || '/sitecore/content';
+  const rootName = root.split('/').filter(Boolean).pop() || 'content';
+  const tree = $('tree');
+  state.searching = text;
+  tree.replaceChildren(el('div', { class: 'empty' }, `Searching ${rootName}…`));
+  try {
+    const r = await call(api.searchTree, { text, root });
+    if (state.searching !== text) return; // a newer search or navigation took over
+    const back = el('button', { class: 'link', onclick: () => loadTreeRoot(root) }, '← Back to tree');
+    const n = r.items.length;
+    const head = el('div', { class: 'search-head' },
+      el('span', {}, n ? `${n}${r.more ? '+' : ''} match${n === 1 ? '' : 'es'} for “${text}” in ${rootName}` : `Nothing named “${text}” in ${rootName}`), back);
+    const parent = (p) => p.split('/').slice(0, -1).join('/');
+    const hit = (it) => {
+      const node = renderNode(it);
+      node.querySelector('.node-row').after(el('button', { class: 'hit-path link', title: 'Show in the tree', onclick: () => loadTreeRoot(parent(it.path)) }, parent(it.path).replace(/^\/sitecore\/content\//i, '')));
+      return el('div', { class: 'search-hit' }, node);
+    };
+    tree.replaceChildren(head, ...r.items.map(hit),
+      r.more ? el('div', { class: 'hint back' }, 'Showing the first 50. Type more of the name to narrow it down.') : '');
+  } catch (e) {
+    tree.replaceChildren(el('div', { class: 'empty' }, `Search failed: ${firstSentence(e.message)} Type a path (/sitecore/…) instead.`));
+  }
+}
+
 async function loadTreeRoot(path) {
   if (!state.connected) return;
+  state.searching = null;
   markSite(path);
   const tree = $('tree');
   tree.replaceChildren(el('div', { class: 'empty' }, 'Loading…'));
@@ -612,8 +651,9 @@ function renderLastSync(p) {
 function renderProfiles() {
   const sel = $('profileSelect');
   const cur = sel.value || state.settings.lastProfile || '';
-  sel.replaceChildren(el('option', { value: '' }, 'Unsaved selection'), ...(state.project?.profiles || []).map((p) => el('option', { value: p.name }, p.name)));
-  if (cur && (state.project?.profiles || []).some((p) => p.name === cur)) sel.value = cur;
+  const all = state.project?.profiles || [];
+  sel.replaceChildren(el('option', { value: '' }, 'Unsaved selection'), ...all.map((p) => el('option', { value: p.name }, p.name)));
+  if (cur && all.some((p) => p.name === cur)) sel.value = cur;
   $('deleteProfile').classList.toggle('hidden', !sel.value);
 }
 
@@ -621,7 +661,7 @@ async function saveProfile() {
   if (!state.selections.size) return toast('Tick some content first.', 'err');
   const name = await askName($('profileSelect').value || '');
   if (!name) return;
-  const p = { ...currentProfile(), name: name.trim() };
+  const p = { ...currentProfile(), name };
   try {
     state.project = await call(api.saveProfile, { profile: p });
     renderProfiles();
@@ -752,25 +792,102 @@ function confirmCopy(profile, planned) {
 }
 
 // ---------- check setup ----------
+// One-click fixes (src/core/fixes.js). Labels for buttons, and what the banner says while one runs.
+const FIX_LABEL = { 'cli-restore': 'Restore CLI', 'cli-update': 'Update CLI', 'plugins-install': 'Install plugins', 'docker-start': 'Start Docker', 'containers-up': 'Start containers', 'images-pull': 'Pull newest images', 'cert-trust': 'Trust certificate', 'local-connect': 'Connect local CM', 'cm-logs': 'Show CM log', login: 'Log in', 'login-org': 'Log in again' };
+const FIX_PROGRESS = { 'cli-restore': 'Restoring the Sitecore CLI…', 'cli-update': 'Updating the Sitecore CLI…', 'plugins-install': 'Installing CLI plugins…', 'docker-start': 'Starting Docker…', 'containers-up': 'Starting your containers…', 'images-pull': 'Pulling the newest images…', 'cert-trust': 'Trusting the local certificate…', 'local-connect': 'Connecting your local CM…', 'cm-logs': 'Reading the CM log…' };
+const PREFLIGHT_FIX = { 'docker-down': 'docker-start', 'containers-down': 'containers-up', 'cm-down': 'containers-up', 'cm-unhealthy': 'cm-logs', certificate: 'cert-trust', cli: 'cli-restore', endpoint: 'local-connect', 'allow-write': 'local-connect' };
+const isLoginFix = (id) => id === 'login' || id === 'login-org';
+
+/** Run one fix on the host. Progress comes in as 'fix' events (see onEvent). */
+async function runFixOnHost(id) {
+  state.fixing = { id, state: 'running', message: '' };
+  updateActions();
+  try {
+    const r = await call(api.runFix, { id, target: $('target').value });
+    state.fixing = null;
+    toast(r.message || 'Fixed.', 'ok');
+    return true;
+  } catch (e) {
+    state.fixing = { id, state: 'failed', message: e.message };
+    return false;
+  } finally { updateActions(); }
+}
+async function runBannerFix(id) {
+  if (state.fixing && state.fixing.state === 'running') return;
+  if (isLoginFix(id)) return startLogin({ switchOrg: id === 'login-org' });
+  const f = FIX_LABEL[id];
+  if (id === 'cli-update' || id === 'images-pull') { if (!(await askConfirm({ title: `${f}?`, text: FIX_CONFIRM[id], ok: f }))) return; }
+  if (await runFixOnHost(id)) { if (id === 'local-connect') await refreshAfterLogin(true); else await checkLocal(); }
+}
+const FIX_CONFIRM = {
+  'cli-update': 'Updates the Sitecore CLI in .config/dotnet-tools.json and the plugins in sitecore.json. Commit those files so your team gets the same version.',
+  'images-pull': 'Downloads the newest Sitecore images (several GB) and restarts your containers. This can take a while.',
+};
+
 const DOCTOR_LABELS = [['project', 'Project'], ['cli', 'Sitecore CLI'], ['plugins', 'CLI plugins'], ['login', 'Cloud login'], ['docker', 'Docker'], ['local-cm', 'Local CM'], ['base-image', 'CM base image']];
 async function openDoctor() {
   if (!state.project) { toast('Open your project first.', 'err'); return; }
   const d = $('doctorDialog');
   if (!d.open) { if ($('connDialog').open) $('connDialog').close(); d.showModal(); }
   const ICON = { ok: '✓', warn: '!', fail: '✕', skip: '–', wait: '…' };
-  const row = (c) => el('div', { class: `doctor-row ${c.status}` },
-    el('span', { class: 'ico' }, ICON[c.status] || '?'),
-    el('span', { class: 'lbl' }, c.label),
-    el('div', {}, el('div', { class: 'det' }, c.detail || ''), c.fix && c.status !== 'ok' ? el('div', { class: 'fix' }, el('b', {}, 'Fix: '), c.fix) : ''));
+  const busy = () => !!(state.fixing && state.fixing.state === 'running');
+  const setBusy = (on) => { for (const b of d.querySelectorAll('.fix-btn, #doctorFixAll, #doctorAgain')) b.disabled = on; };
+  const fixRow = async (c, rowEl) => {
+    if (busy()) return;
+    const a = c.action;
+    if (isLoginFix(a.id)) { d.close(); return startLogin({ switchOrg: a.id === 'login-org' }); }
+    if (a.confirm && !(await askConfirm({ title: `${a.label}?`, text: a.confirm, ok: a.label }))) return;
+    const prog = rowEl.querySelector('.fix-progress');
+    prog.className = 'fix-progress'; prog.textContent = FIX_PROGRESS[a.id] || 'Fixing…';
+    state.fixRow = prog;
+    setBusy(true);
+    const ok = await runFixOnHost(a.id);
+    state.fixRow = null;
+    if (!ok) { prog.className = 'fix-progress err'; prog.textContent = firstSentence(state.fixing.message, 200); state.fixing = null; updateActions(); setBusy(false); return false; }
+    checkLocal({ quiet: true });
+    await openDoctor();
+    return true;
+  };
+  const row = (c) => {
+    const r = el('div', { class: `doctor-row ${c.status}` },
+      el('span', { class: 'ico' }, ICON[c.status] || '?'),
+      el('span', { class: 'lbl' }, c.label),
+      el('div', {}, el('div', { class: 'det' }, c.detail || ''),
+        c.fix && c.status !== 'ok' && !c.action ? el('div', { class: 'fix' }, el('b', {}, 'Fix: '), c.fix) : '',
+        el('div', { class: 'fix-progress hidden' })),
+      c.action ? el('button', { type: 'button', class: `btn small fix-btn ${c.status === 'fail' ? 'primary' : ''}`, title: c.fix || '', onclick: () => fixRow(c, r) }, c.action.label) : el('span'));
+    return r;
+  };
   $('doctorList').replaceChildren(...DOCTOR_LABELS.map(([id, label]) => row({ id, label, status: 'wait', detail: 'Checking…' })));
   $('doctorSummary').className = 'status'; $('doctorSummary').textContent = 'Checking…';
   $('doctorAgain').disabled = true;
+  $('doctorFixAll').classList.add('hidden');
   try {
     const r = await call(api.doctor, { source: $('source').value, target: isCopy() ? '' : $('target').value });
-    $('doctorList').replaceChildren(...r.checks.map(row));
+    const rows = r.checks.map((c) => ({ c, el: row(c) }));
+    $('doctorList').replaceChildren(...rows.map((x) => x.el));
     const { ok, warn, fail: bad } = r.summary;
     $('doctorSummary').className = `status ${bad ? 'err' : warn ? '' : 'ok'}`;
     $('doctorSummary').textContent = bad ? `${nOf(bad, 'problem')} to fix · ${ok} ok` : warn ? `Ready, with ${nOf(warn, 'warning')}` : 'Everything looks good.';
+    // Fix all: every fix that doesn't need asking, in order; the login (browser) goes last.
+    const auto = rows.filter((x) => x.c.action && !x.c.action.confirm && x.c.status === 'fail');
+    const fa = $('doctorFixAll');
+    fa.classList.toggle('hidden', auto.length < 2);
+    fa.onclick = async () => {
+      for (const x of auto.filter((y) => !isLoginFix(y.c.action.id))) {
+        const prog = x.el.querySelector('.fix-progress');
+        prog.className = 'fix-progress'; prog.textContent = FIX_PROGRESS[x.c.action.id] || 'Fixing…';
+        state.fixRow = prog; setBusy(true);
+        const okFix = await runFixOnHost(x.c.action.id);
+        state.fixRow = null;
+        if (!okFix) { prog.className = 'fix-progress err'; prog.textContent = firstSentence(state.fixing.message, 200); state.fixing = null; updateActions(); setBusy(false); return; }
+        prog.className = 'fix-progress ok'; prog.textContent = 'Done';
+      }
+      const login = auto.find((y) => isLoginFix(y.c.action.id));
+      if (login) { d.close(); checkLocal({ quiet: true }); return startLogin({ switchOrg: login.c.action.id === 'login-org' }); }
+      checkLocal({ quiet: true });
+      await openDoctor();
+    };
   } catch (e) {
     $('doctorSummary').className = 'status err'; $('doctorSummary').textContent = e.message;
   } finally { $('doctorAgain').disabled = false; }
@@ -881,6 +998,13 @@ function step(id, status, detail) {
 function onEvent(e) {
   if (e.type === 'log') logLine(e);
   if (e.type === 'login') { onLoginEvent(e).catch((err) => toast(err.message, 'err')); return; }
+  if (e.type === 'fix') {
+    if (e.state === 'running' && e.message) {
+      if (state.fixing && state.fixing.id === e.id) { state.fixing.message = e.message; updateActions(); }
+      if (state.fixRow) state.fixRow.textContent = e.message;
+    }
+    return;
+  }
   if (e.type === 'step' && e.id !== 'prepare') step(e.id, e.status, e.detail);
   if (e.type === 'report') renderReport(e.report);
   if (e.type === 'cancelled') logLine({ level: 'warn', message: e.message, at: e.at });
@@ -905,7 +1029,7 @@ function showTab(name) {
 // ---------- report ----------
 const TYPE_LABEL = {
   orphan: 'Skipped: orphaned item', 'cloud-duplicate': 'Skipped: duplicate name in cloud', 'media-skipped': 'Media not synced', 'broken-clone': 'Clone source missing', 'clone-unlinked': 'Clone not linked', 'invalid-file': 'Skipped: invalid file', 'copy-validation': 'Check in target', 'copy-partial': 'Not all items copied',
-  'conflict-replaced': 'Replaced local item', 'conflict-kept': 'Kept local item', 'conflict-pending': 'Conflict (dry run)',
+  'conflict-replaced': 'Replaced local item', progressive: 'Smaller batches', 'conflict-kept': 'Kept local item', 'conflict-pending': 'Conflict (dry run)',
   'deleted-in-cloud': 'Removed: deleted in cloud', 'deleted-in-cloud-pending': 'Deleted in cloud (dry run)', 'deleted-in-cloud-manual': 'Deleted in cloud: remove manually',
   'language-added': 'Added language', 'language-check': 'Check language',
   notice: 'Notice', error: 'Sync stopped',
@@ -994,7 +1118,10 @@ function wire() {
   $('loadProjects').addEventListener('click', loadCloudProjects);
   $('cloudProject').addEventListener('change', loadCloudEnvironments);
   $('connectManual').addEventListener('click', () => addEnvironment($('envIdManual').value.trim()));
-  $('pathInput').addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.value.trim()) loadTreeRoot(e.target.value.trim()); });
+  $('pathInput').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && e.target.value.trim()) findOrGo(e.target.value.trim());
+    if (e.key === 'Escape' && state.searching) { e.preventDefault(); loadTreeRoot(state.treeRoot || '/sitecore/content'); }
+  });
   $('profileSelect').addEventListener('change', (e) => {
     const p = (state.project?.profiles || []).find((x) => x.name === e.target.value);
     saveSettings({ lastProfile: e.target.value });

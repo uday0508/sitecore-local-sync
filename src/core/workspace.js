@@ -42,6 +42,12 @@ function prepareWorkspace(project, moduleJson, { sourceName, dirName = 'workspac
     plugins: sj.plugins || [],
     serialization: { ...(sj.serialization || {}), defaultModuleRelativeSerializationPath: ITEMS_DIR },
   };
+  // Progressive metadata pull (CLI 6.0.23+): many small metadata requests instead of one that can
+  // time out on big syncs. On after a sync timed out (remembered per project), unless the repo's
+  // own sitecore.json decides.
+  if (sitecoreJson.serialization.progressiveMetadataPull === undefined && getPref(project.root, 'progressiveMetadataPull') && cliSupportsProgressive(project.root) !== false) {
+    sitecoreJson.serialization.progressiveMetadataPull = true;
+  }
   if (sj.settings) sitecoreJson.settings = sj.settings;
   fs.writeFileSync(path.join(ws, 'sitecore.json'), JSON.stringify(sitecoreJson, null, 2));
   fs.writeFileSync(path.join(ws, `${NAMESPACE}.module.json`), JSON.stringify(moduleJson, null, 2));
@@ -66,6 +72,41 @@ function prepareWorkspace(project, moduleJson, { sourceName, dirName = 'workspac
 }
 
 /** Refuse any run whose push target isn't a local CM. This is DevSync's core promise. */
+/** Per-project DevSync settings kept with its data (not in the repo). */
+function prefsFile(root) { return path.join(projectDataDir(root), 'sync-settings.json'); }
+function getPref(root, key) { try { return JSON.parse(fs.readFileSync(prefsFile(root), 'utf8'))[key]; } catch { return undefined; } }
+function setPref(root, key, value) {
+  let d = {}; try { d = JSON.parse(fs.readFileSync(prefsFile(root), 'utf8')); } catch { /* new */ }
+  d[key] = value; fs.writeFileSync(prefsFile(root), JSON.stringify(d, null, 2));
+}
+
+/** The Sitecore CLI version in the project's tool manifest, e.g. "6.0.23" (null if unknown). */
+function cliVersion(root) {
+  try {
+    const m = JSON.parse(fs.readFileSync(path.join(root, '.config', 'dotnet-tools.json'), 'utf8'));
+    const t = Object.entries(m.tools || {}).find(([k]) => k.toLowerCase() === 'sitecore.cli');
+    return t ? String(t[1].version || '') || null : null;
+  } catch { return null; }
+}
+function versionAtLeast(v, min) {
+  const a = String(v).split(/[.-]/).map((x) => parseInt(x, 10) || 0); const b = min.split('.').map(Number);
+  for (let i = 0; i < b.length; i++) { if ((a[i] || 0) !== b[i]) return (a[i] || 0) > b[i]; }
+  return true;
+}
+/** true / false, or null when the version is unknown. */
+function cliSupportsProgressive(root) { const v = cliVersion(root); return v ? versionAtLeast(v, '6.0.23') : null; }
+
+/** Change one serialization setting in a prepared workspace's sitecore.json. */
+function setWorkspaceSerialization(ws, key, value) {
+  const f = path.join(ws.dir || ws, 'sitecore.json');
+  const j = JSON.parse(fs.readFileSync(f, 'utf8'));
+  j.serialization = { ...(j.serialization || {}), [key]: value };
+  fs.writeFileSync(f, JSON.stringify(j, null, 2));
+}
+function workspaceSerialization(ws, key) {
+  try { return (JSON.parse(fs.readFileSync(path.join(ws.dir || ws, 'sitecore.json'), 'utf8')).serialization || {})[key]; } catch { return undefined; }
+}
+
 function assertSafeTargets(project, sourceName, targetName, { allowRemoteTarget = false } = {}) {
   if (!sourceName || !targetName) throw new Error('Choose both a source (cloud) and a target (local) environment.');
   if (sourceName.toLowerCase() === targetName.toLowerCase()) throw new Error('Source and target must be different environments.');
@@ -250,4 +291,4 @@ function countYaml(dir) {
   return n;
 }
 
-module.exports = { killTree, runCliOnce, prepareWorkspace, assertSafeTargets, runCli, syncTokensBack, pushTokensInto, countYaml, NAMESPACE };
+module.exports = { killTree, runCliOnce, prepareWorkspace, assertSafeTargets, runCli, syncTokensBack, pushTokensInto, countYaml, NAMESPACE, getPref, setPref, cliVersion, cliSupportsProgressive, setWorkspaceSerialization, workspaceSerialization, versionAtLeast };
