@@ -24,7 +24,7 @@ const { createLocalFetch } = require('../src/core/localFetch');
 function projectRoot(argv) {
   const i = argv.indexOf('--project');
   const given = i >= 0 ? argv[i + 1] : process.env.DEVSYNC_PROJECT;
-  let dir = path.resolve(given || process.cwd());
+  const dir = path.resolve(given || process.cwd());
   // Accept a sub-folder of the project too.
   for (let d = dir; ; d = path.dirname(d)) {
     if (fs.existsSync(path.join(d, 'sitecore.json'))) return d;
@@ -45,4 +45,7 @@ async function main() {
   await server.connect(new StdioServerTransport());
 }
 
-main().catch((e) => { console.error(`DevSync MCP server: ${e.message}`); process.exit(1); });
+main().catch((e) => {
+  console.error(`DevSync MCP server: ${e.message}`);
+  process.exit(1);
+});

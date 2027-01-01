@@ -25,11 +25,16 @@ function fakeApi({ known = new Map(), rejectBatches = false, hang = false } = {}
   const fetchImpl = (url, opts) => {
     stats.requests++;
     if (hang) {
-      return new Promise((_r, reject) => opts.signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' }))));
+      return new Promise((_r, reject) =>
+        opts.signal.addEventListener('abort', () =>
+          reject(Object.assign(new Error('aborted'), { name: 'AbortError' })),
+        ),
+      );
     }
     const { query } = JSON.parse(opts.body);
     const aliases = [...query.matchAll(/(\w+): item\(where: \{[^}]*itemId: "\{([0-9a-fA-F-]+)\}"/g)];
-    if (rejectBatches && aliases.length > 1) return Promise.resolve(new Response(JSON.stringify({ errors: [{ message: 'bad id' }] }), { status: 200 }));
+    if (rejectBatches && aliases.length > 1)
+      return Promise.resolve(new Response(JSON.stringify({ errors: [{ message: 'bad id' }] }), { status: 200 }));
     const data = {};
     for (const [, alias, id] of aliases) {
       const hit = known.get(id.replace(/-/g, '').toLowerCase());
@@ -38,7 +43,10 @@ function fakeApi({ known = new Map(), rejectBatches = false, hang = false } = {}
     if (/search\(/.test(query)) data.search = { results: [] };
     return Promise.resolve(new Response(JSON.stringify({ data }), { status: 200 }));
   };
-  return { stats, client: (o = {}) => new AuthoringClient({ host: 'xmc-x.sitecorecloud.io', tokenProvider: tokens, fetchImpl, ...o }) };
+  return {
+    stats,
+    client: (o = {}) => new AuthoringClient({ host: 'xmc-x.sitecorecloud.io', tokenProvider: tokens, fetchImpl, ...o }),
+  };
 }
 
 test('3000 non-item GUIDs resolve in ~120 batched requests, with no per-ID retries', async () => {
@@ -59,7 +67,10 @@ test('thorough lookups (missing templates only) try the extra fallbacks', async 
 });
 
 test('a rejected batch is retried one ID at a time', async () => {
-  const { stats, client } = fakeApi({ rejectBatches: true, known: new Map([[guid(2).replace(/-/g, ''), '/sitecore/content/B']]) });
+  const { stats, client } = fakeApi({
+    rejectBatches: true,
+    known: new Map([[guid(2).replace(/-/g, ''), '/sitecore/content/B']]),
+  });
   const out = await client().resolveIds([guid(1), guid(2), guid(3)]);
   assert.equal(stats.requests, 4);
   assert.equal(out.get(guid(2).replace(/-/g, '')).path, '/sitecore/content/B');
@@ -116,7 +127,9 @@ test('Cancel kills a running CLI and rejects as cancelled', async () => {
 
 test('rendering uids and __Revision values are not treated as references', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'items-'));
-  fs.writeFileSync(path.join(dir, 'home.yml'), `---
+  fs.writeFileSync(
+    path.join(dir, 'home.yml'),
+    `---
 ID: "${guid(1)}"
 Path: /sitecore/content/Site/Home
 Languages:
@@ -131,7 +144,8 @@ Languages:
       Hint: __Final Renderings
       Value: |
         <r><d id="{${guid(800)}}"><r uid="{${guid(901)}}" s:ds="{${guid(2)}}" s:id="{${guid(3)}}" /></d></r>
-`);
+`,
+  );
   const { refs, languages } = readPulledContent(dir);
   const ids = [...refs.keys()];
   assert.ok(ids.includes(guid(2).replace(/-/g, '')));
@@ -142,22 +156,48 @@ Languages:
 });
 
 test('Cancel during the pull stops the run, pushes nothing and writes a "cancelled" report', async () => {
-  const SYSTEM = [{ id: G(199), path: '/sitecore/templates/System/Templates/Standard template' }, { id: G(198), path: '/sitecore/templates/System/Templates/Folder' }, { id: G(196), path: '/sitecore/templates/System/Templates/Template' }];
-  const local = [...SYSTEM, { id: G(104), path: '/sitecore/templates/Foundation/Tenant' },
-    { id: G(1), path: '/sitecore/content/Tenant', template: G(104) }, { id: G(2), path: '/sitecore/content/Tenant/Site', template: G(104) }];
-  const cloud = withFolders([...sampleTree(), { id: G(198), path: '/sitecore/templates/System/Templates/Folder' }]).filter((v, i, a) => a.findIndex((x) => x.id === v.id) === i);
+  const SYSTEM = [
+    { id: G(199), path: '/sitecore/templates/System/Templates/Standard template' },
+    { id: G(198), path: '/sitecore/templates/System/Templates/Folder' },
+    { id: G(196), path: '/sitecore/templates/System/Templates/Template' },
+  ];
+  const local = [
+    ...SYSTEM,
+    { id: G(104), path: '/sitecore/templates/Foundation/Tenant' },
+    { id: G(1), path: '/sitecore/content/Tenant', template: G(104) },
+    { id: G(2), path: '/sitecore/content/Tenant/Site', template: G(104) },
+  ];
+  const cloud = withFolders([
+    ...sampleTree(),
+    { id: G(198), path: '/sitecore/templates/System/Templates/Folder' },
+  ]).filter((v, i, a) => a.findIndex((x) => x.id === v.id) === i);
   const dir = tempProject();
   const sim = scsSim({ cloud, local });
-  const profile = saveProfile(dir, { name: 'cancel', source: 'prod', target: 'local', selections: [{ id: G(3), path: '/sitecore/content/Tenant/Site/Home', scope: 'ItemAndDescendants' }], dependencies: {} });
+  const profile = saveProfile(dir, {
+    name: 'cancel',
+    source: 'prod',
+    target: 'local',
+    selections: [{ id: G(3), path: '/sitecore/content/Tenant/Site/Home', scope: 'ItemAndDescendants' }],
+    dependencies: {},
+  });
   const client = fakeClient(cloud);
   const planned = await planSync(client, profile, { projectRoot: dir, localClient: sim.api });
   const before = JSON.stringify(sim.local());
   const ac = new AbortController();
   const events = [];
   const err = await executeSync(loadProject(dir), profile, planned, {
-    client, dotnet: sim.dotnet, localClient: sim.api, signal: ac.signal,
-    onEvent: (e) => { events.push(e); if (e.type === 'log' && e.level === 'cmd') ac.abort(); },
-  }).then(() => null, (e) => e);
+    client,
+    dotnet: sim.dotnet,
+    localClient: sim.api,
+    signal: ac.signal,
+    onEvent: (e) => {
+      events.push(e);
+      if (e.type === 'log' && e.level === 'cmd') ac.abort();
+    },
+  }).then(
+    () => null,
+    (e) => e,
+  );
   assert.ok(err && isCancelled(err), `expected cancel, got ${err && err.message}`);
   assert.equal(err.report.status, 'cancelled');
   assert.ok(events.some((e) => e.type === 'cancelled'));
@@ -167,8 +207,16 @@ test('Cancel during the pull stops the run, pushes nothing and writes a "cancell
 
 test('Cancel during the plan stops it', async () => {
   const dir = tempProject();
-  const profile = saveProfile(dir, { name: 'p', source: 'prod', target: 'local', selections: [{ id: G(3), path: '/sitecore/content/Tenant/Site/Home', scope: 'ItemAndDescendants' }], dependencies: {} });
+  const profile = saveProfile(dir, {
+    name: 'p',
+    source: 'prod',
+    target: 'local',
+    selections: [{ id: G(3), path: '/sitecore/content/Tenant/Site/Home', scope: 'ItemAndDescendants' }],
+    dependencies: {},
+  });
   const ac = new AbortController();
   ac.abort();
-  await assert.rejects(planSync(fakeClient(sampleTree()), profile, { projectRoot: dir, signal: ac.signal }), (e) => isCancelled(e));
+  await assert.rejects(planSync(fakeClient(sampleTree()), profile, { projectRoot: dir, signal: ac.signal }), (e) =>
+    isCancelled(e),
+  );
 });

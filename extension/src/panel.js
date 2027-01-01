@@ -11,12 +11,20 @@ const crypto = require('crypto');
  */
 class DevSyncPanel {
   constructor({ uiDir, host, log, onRunning }) {
-    this.uiDir = uiDir; this.host = host; this.log = log; this.onRunning = onRunning || (() => {});
-    this.panel = null; this.ready = false; this.queue = [];
+    this.uiDir = uiDir;
+    this.host = host;
+    this.log = log;
+    this.onRunning = onRunning || (() => {});
+    this.panel = null;
+    this.ready = false;
+    this.queue = [];
   }
 
   open() {
-    if (this.panel) { this.panel.reveal(vscode.ViewColumn.Active); return this.panel; }
+    if (this.panel) {
+      this.panel.reveal(vscode.ViewColumn.Active);
+      return this.panel;
+    }
     const panel = vscode.window.createWebviewPanel('devsync.app', 'DevSync', vscode.ViewColumn.Active, {
       enableScripts: true,
       retainContextWhenHidden: true, // keep the tree, log and a running sync when you switch tabs
@@ -28,7 +36,9 @@ class DevSyncPanel {
     panel.onDidDispose(() => {
       // Closing the tab mid-run must not leave the Sitecore CLI running in the background.
       this.host.cancel();
-      this.panel = null; this.ready = false; this.queue = [];
+      this.panel = null;
+      this.ready = false;
+      this.queue = [];
     });
     this.panel = panel;
     return panel;
@@ -57,7 +67,8 @@ class DevSyncPanel {
     if (channel === 'sync:event' && payload && payload.type === 'log') this.log(payload.message, payload.level);
     if (!this.panel) return false;
     const msg = { kind: 'push', channel, payload };
-    if (this.ready) this.panel.webview.postMessage(msg); else this.queue.push(msg);
+    if (this.ready) this.panel.webview.postMessage(msg);
+    else this.queue.push(msg);
     return true;
   }
 
@@ -75,10 +86,19 @@ function buildHtml(webview, uiDir) {
   const uri = (f) => webview.asWebviewUri(vscode.Uri.file(path.join(uiDir, f))).toString();
   const csp = `default-src 'none'; img-src ${webview.cspSource} data:; style-src ${webview.cspSource}; font-src ${webview.cspSource}; script-src 'nonce-${nonce}';`;
   const swaps = [
-    [/<meta http-equiv="Content-Security-Policy"[^>]*>/, `<meta http-equiv="Content-Security-Policy" content="${csp}" />`],
-    [/<link rel="stylesheet" href="styles\.css"\s*\/?>/, `<link rel="stylesheet" href="${uri('styles.css')}" />\n  <link rel="stylesheet" href="${uri('vscode-theme.css')}" />`],
+    [
+      /<meta\s+http-equiv="Content-Security-Policy"[^>]*>/,
+      `<meta http-equiv="Content-Security-Policy" content="${csp}" />`,
+    ],
+    [
+      /<link rel="stylesheet" href="styles\.css"\s*\/?>/,
+      `<link rel="stylesheet" href="${uri('styles.css')}" />\n  <link rel="stylesheet" href="${uri('vscode-theme.css')}" />`,
+    ],
     [/<script src="demo\.js"><\/script>\s*/, ''],
-    [/<script src="app\.js"><\/script>/, `<script nonce="${nonce}" src="${uri('bridge.js')}"></script>\n  <script nonce="${nonce}" src="${uri('app.js')}"></script>`],
+    [
+      /<script src="app\.js"><\/script>/,
+      `<script nonce="${nonce}" src="${uri('bridge.js')}"></script>\n  <script nonce="${nonce}" src="${uri('app.js')}"></script>`,
+    ],
   ];
   for (const [re, to] of swaps) {
     if (!re.test(html)) throw new Error(`DevSync UI: unexpected index.html (${re}). Rebuild the extension.`);

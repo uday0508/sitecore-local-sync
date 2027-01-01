@@ -23,13 +23,19 @@ const NULL_ID = '00000000000000000000000000000000';
 function extractGuids(text) {
   const out = new Set();
   if (!text) return out;
-  for (const m of String(text).matchAll(GUID_DASHED)) { const id = normId(m[1]); if (id !== NULL_ID) out.add(id); }
+  for (const m of String(text).matchAll(GUID_DASHED)) {
+    const id = normId(m[1]);
+    if (id !== NULL_ID) out.add(id);
+  }
   return out;
 }
 
 /** Sitecore paths are case-insensitive. Compare in lower case, without trailing slash. */
 function normPath(p) {
-  return String(p || '').trim().replace(/\/+$/, '').toLowerCase();
+  return String(p || '')
+    .trim()
+    .replace(/\/+$/, '')
+    .toLowerCase();
 }
 
 function isSameOrUnder(child, parent) {
@@ -67,25 +73,59 @@ function pLimit(n) {
     if (active >= n || queue.length === 0) return;
     active++;
     const { fn, resolve, reject } = queue.shift();
-    Promise.resolve().then(fn).then(resolve, reject).finally(() => { active--; next(); });
+    Promise.resolve()
+      .then(fn)
+      .then(resolve, reject)
+      .finally(() => {
+        active--;
+        next();
+      });
   };
-  return (fn) => new Promise((resolve, reject) => { queue.push({ fn, resolve, reject }); next(); });
+  return (fn) =>
+    new Promise((resolve, reject) => {
+      queue.push({ fn, resolve, reject });
+      next();
+    });
 }
 
 /** Folder-safe, short include name for SCS (becomes a folder on disk). */
 function safeName(s, max = 40) {
-  return String(s).replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, max) || 'item';
+  return (
+    String(s)
+      .replace(/[^a-zA-Z0-9_-]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, max) || 'item'
+  );
 }
 
 /** Thrown when the user cancels. Callers show it as a normal stop, not a failure. */
 class CancelledError extends Error {
-  constructor(msg = 'Cancelled. Nothing more was changed.') { super(msg); this.name = 'CancelledError'; this.cancelled = true; }
+  constructor(msg = 'Cancelled. Nothing more was changed.') {
+    super(msg);
+    this.name = 'CancelledError';
+    this.cancelled = true;
+  }
 }
-function isCancelled(e) { return !!(e && (e.cancelled || e.name === 'CancelledError')); }
-function throwIfAborted(signal) { if (signal && signal.aborted) throw new CancelledError(); }
+function isCancelled(e) {
+  return !!(e && (e.cancelled || e.name === 'CancelledError'));
+}
+function throwIfAborted(signal) {
+  if (signal && signal.aborted) throw new CancelledError();
+}
 
 module.exports = {
-  CancelledError, isCancelled, throwIfAborted,
-  NULL_ID, normId, bracedId, extractGuids, normPath, isSameOrUnder, isStrictlyUnder,
-  parentPath, parseSitecoreDate, pLimit, safeName,
+  CancelledError,
+  isCancelled,
+  throwIfAborted,
+  NULL_ID,
+  normId,
+  bracedId,
+  extractGuids,
+  normPath,
+  isSameOrUnder,
+  isStrictlyUnder,
+  parentPath,
+  parseSitecoreDate,
+  pLimit,
+  safeName,
 };

@@ -17,16 +17,29 @@ const { runCli } = require('./workspace');
  */
 const { cloudArgs, rememberForm, knownForm, loginCommand } = require('./cliForm');
 
-const UNKNOWN_COMMAND = /Unrecognized command or argument|is not a (valid|recognized) command|Required command was not provided|Unknown command/i;
+const UNKNOWN_COMMAND =
+  /Unrecognized command or argument|is not a (valid|recognized) command|Required command was not provided|Unknown command/i;
 
 async function captureCli(args, { cwd, dotnet, onLine = () => {} }) {
-  const lines = []; const all = [];
+  const lines = [];
+  const all = [];
   try {
-    await runCli(args, { cwd, dotnet, idleMs: 120000, onLine: (l, kind) => { all.push(l); if (kind === 'out') lines.push(l); onLine(l, kind); } });
+    await runCli(args, {
+      cwd,
+      dotnet,
+      idleMs: 120000,
+      onLine: (l, kind) => {
+        all.push(l);
+        if (kind === 'out') lines.push(l);
+        onLine(l, kind);
+      },
+    });
   } catch (e) {
     const text = all.join('\n');
     if (/NotAuthenticated|refresh token was (corrupted|expired)|re-login|not logged in/i.test(text)) {
-      const err = new Error(`Your Sitecore CLI login has expired. Run "${loginCommand(cwd)}" in the project folder, then try again.`);
+      const err = new Error(
+        `Your Sitecore CLI login has expired. Run "${loginCommand(cwd)}" in the project folder, then try again.`,
+      );
       err.code = 'LOGIN_EXPIRED';
       throw err;
     }
@@ -47,7 +60,10 @@ async function runCloud(root, rest, opts = {}) {
       return out;
     } catch (e) {
       if (e.unknownCommand && i === 0) continue;
-      if (e.unknownCommand) throw new Error('The Sitecore CLI in this project doesn\'t know the SitecoreAI commands (tried with and without "cloud"). Run "dotnet tool restore", and check that the XM Cloud plugin is installed ("dotnet sitecore plugin list").');
+      if (e.unknownCommand)
+        throw new Error(
+          'The Sitecore CLI in this project doesn\'t know the SitecoreAI commands (tried with and without "cloud"). Run "dotnet tool restore", and check that the XM Cloud plugin is installed ("dotnet sitecore plugin list").',
+        );
       throw e;
     }
   }
@@ -73,11 +89,18 @@ async function detectCloudForm(root, opts = {}) {
 /** Pull the first JSON array/object out of CLI output (it may print banners first). */
 function parseJsonOutput(text) {
   const start = text.search(/[[{]/);
-  if (start < 0) throw new Error(`The Sitecore CLI did not return JSON. Is the XM Cloud plugin installed and are you logged in ("${loginCommand()}")?`);
+  if (start < 0)
+    throw new Error(
+      `The Sitecore CLI did not return JSON. Is the XM Cloud plugin installed and are you logged in ("${loginCommand()}")?`,
+    );
   for (let end = text.length; end > start; end--) {
     const ch = text[end - 1];
     if (ch !== ']' && ch !== '}') continue;
-    try { return JSON.parse(text.slice(start, end)); } catch { /* keep shrinking */ }
+    try {
+      return JSON.parse(text.slice(start, end));
+    } catch {
+      /* keep shrinking */
+    }
   }
   throw new Error('Could not parse JSON from the Sitecore CLI output.');
 }
@@ -101,21 +124,25 @@ function asArray(json) {
 
 async function listProjects(projectRoot, opts = {}) {
   const out = await runCloud(projectRoot, ['project', 'list', '--json'], opts);
-  return asArray(parseJsonOutput(out)).map((p) => ({
-    id: pick(p, ['id', 'projectId']),
-    name: pick(p, ['name', 'projectName']) || pick(p, ['id']),
-  })).filter((p) => p.id);
+  return asArray(parseJsonOutput(out))
+    .map((p) => ({
+      id: pick(p, ['id', 'projectId']),
+      name: pick(p, ['name', 'projectName']) || pick(p, ['id']),
+    }))
+    .filter((p) => p.id);
 }
 
 async function listEnvironments(projectRoot, projectId, opts = {}) {
   if (!/^[\w-]+$/.test(String(projectId))) throw new Error('Invalid project ID.');
   const out = await runCloud(projectRoot, ['environment', 'list', '--project-id', projectId, '--json'], opts);
-  return asArray(parseJsonOutput(out)).map((e) => ({
-    id: pick(e, ['id', 'environmentId']),
-    name: pick(e, ['name', 'environmentName']) || pick(e, ['id']),
-    host: pick(e, ['host', 'cmHost', 'hostName', 'environmentHost', 'url']) || '',
-    isProd: !!pick(e, ['prod', 'isProd', 'isProduction', 'production']),
-  })).filter((e) => e.id);
+  return asArray(parseJsonOutput(out))
+    .map((e) => ({
+      id: pick(e, ['id', 'environmentId']),
+      name: pick(e, ['name', 'environmentName']) || pick(e, ['id']),
+      host: pick(e, ['host', 'cmHost', 'hostName', 'environmentHost', 'url']) || '',
+      isProd: !!pick(e, ['prod', 'isProd', 'isProduction', 'production']),
+    }))
+    .filter((e) => e.id);
 }
 
 async function connectEnvironment(projectRoot, environmentId, opts = {}) {
@@ -123,4 +150,12 @@ async function connectEnvironment(projectRoot, environmentId, opts = {}) {
   await runCloud(projectRoot, ['environment', 'connect', '--environment-id', environmentId], opts);
 }
 
-module.exports = { listProjects, listEnvironments, connectEnvironment, parseJsonOutput, loginCommand, detectCloudForm, runCloud };
+module.exports = {
+  listProjects,
+  listEnvironments,
+  connectEnvironment,
+  parseJsonOutput,
+  loginCommand,
+  detectCloudForm,
+  runCloud,
+};

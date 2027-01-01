@@ -9,10 +9,16 @@ const { projectDataDir } = require('./paths');
  * They live in DevSync's app-data folder for the project (never in the repo) and contain no secrets.
  * Sync state (last successful sync per profile) lives next to them in state.json.
  */
-function dir(projectRoot) { return projectDataDir(projectRoot); }
+function dir(projectRoot) {
+  return projectDataDir(projectRoot);
+}
 
 function readFile(p, fallback) {
-  try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return fallback; }
+  try {
+    return JSON.parse(fs.readFileSync(p, 'utf8'));
+  } catch {
+    return fallback;
+  }
 }
 
 function listProfiles(projectRoot) {
@@ -25,7 +31,8 @@ function saveProfile(projectRoot, profile) {
   const file = path.join(dir(projectRoot), 'profiles.json');
   const data = readFile(file, { profiles: [] });
   const i = data.profiles.findIndex((p) => p.name.toLowerCase() === clean.name.toLowerCase());
-  if (i >= 0) data.profiles[i] = clean; else data.profiles.push(clean);
+  if (i >= 0) data.profiles[i] = clean;
+  else data.profiles.push(clean);
   fs.writeFileSync(file, JSON.stringify(data, null, 2));
   return clean;
 }
@@ -43,7 +50,12 @@ function sanitize(p) {
     source: p.source || '',
     target: p.target || '',
     language: p.language || 'en',
-    selections: (p.selections || []).map((s) => ({ id: s.id, path: s.path, name: s.name || s.path.split('/').pop(), scope: s.scope || 'ItemAndDescendants' })),
+    selections: (p.selections || []).map((s) => ({
+      id: s.id,
+      path: s.path,
+      name: s.name || s.path.split('/').pop(),
+      scope: s.scope || 'ItemAndDescendants',
+    })),
     dependencies: p.dependencies || {},
     mask: p.mask || {},
     pushMode: p.pushMode === 'mirror' ? 'mirror' : 'safe',

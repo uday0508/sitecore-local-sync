@@ -16,28 +16,39 @@ function decodeClaims(jwt) {
   try {
     const part = String(jwt || '').split('.')[1];
     return part ? JSON.parse(Buffer.from(part.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8')) : {};
-  } catch { return {}; }
+  } catch {
+    return {};
+  }
 }
 
 /** { id, name } of the organization the token was issued for (claims vary; both may be null). */
 function tokenOrg(jwt) {
   const c = decodeClaims(jwt);
-  const byEnd = (re) => { const k = Object.keys(c).find((key) => re.test(key)); return k ? String(c[k]) : null; };
+  const byEnd = (re) => {
+    const k = Object.keys(c).find((key) => re.test(key));
+    return k ? String(c[k]) : null;
+  };
   return {
     id: byEnd(/(^|[/_])org(anization)?_?id$/i),
     name: byEnd(/(^|[/_])org(anization)?_?display_?name$/i) || byEnd(/(^|[/_])org(anization)?_?name$/i),
   };
 }
 
-/** "hondamotorc" from "xmc-hondamotorc2e12-hondaworld1217-dev6f49.sitecorecloud.io". */
+/** "contosomotor" from "xmc-contosomotor2e12-contosoweb1217-dev6f49.sitecorecloud.io". */
 function hostOrgKey(host) {
-  const h = String(host || '').replace(/^https?:\/\//i, '').split(/[/:]/)[0].toLowerCase();
+  const h = String(host || '')
+    .replace(/^https?:\/\//i, '')
+    .split(/[/:]/)[0]
+    .toLowerCase();
   const m = /^xmc-([a-z0-9]+)-[a-z0-9]+-[a-z0-9]+\.sitecorecloud\.io$/.exec(h);
   if (!m || m[1].length < 6) return null;
   return m[1].slice(0, -4); // drop the 4-character suffix Sitecore appends
 }
 
-const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+const norm = (s) =>
+  String(s || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '');
 
 /**
  * Does `host` belong to a different organization than the login?

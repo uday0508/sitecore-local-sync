@@ -9,7 +9,9 @@ function jwtExpiry(token) {
   try {
     const payload = JSON.parse(Buffer.from(String(token).split('.')[1], 'base64url').toString('utf8'));
     return payload.exp ? payload.exp * 1000 : null;
-  } catch { return null; }
+  } catch {
+    return null;
+  }
 }
 
 function isFresh(token, skewMs = 60_000) {
@@ -29,20 +31,33 @@ async function postToken(fetchImpl, authority, body) {
       signal: AbortSignal.timeout(30000),
     });
   } catch (e) {
-    if (e.name === 'TimeoutError' || e.name === 'AbortError') throw new Error(`The Sitecore login service (${new URL(url).host}) did not answer within 30 seconds. Try again.`);
-    throw new Error(`Can't reach the Sitecore login service (${new URL(url).host}). Check your internet connection or VPN. (${e.cause?.code || e.message})`);
+    if (e.name === 'TimeoutError' || e.name === 'AbortError')
+      throw new Error(`The Sitecore login service (${new URL(url).host}) did not answer within 30 seconds. Try again.`);
+    throw new Error(
+      `Can't reach the Sitecore login service (${new URL(url).host}). Check your internet connection or VPN. (${e.cause?.code || e.message})`,
+    );
   }
   const text = await res.text();
-  let json; try { json = JSON.parse(text); } catch { json = {}; }
+  let json;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    json = {};
+  }
   if (!res.ok || !json.access_token) {
     const why = json.error_description || json.error || text.slice(0, 200);
     if ([400, 401, 403].includes(res.status) && body && body.grant_type === 'refresh_token') {
-      const e = new Error(`Your Sitecore CLI login has expired. Run "${loginCommand()}" in the project folder, then connect again.`);
-      e.code = 'LOGIN_EXPIRED'; e.detail = why;
+      const e = new Error(
+        `Your Sitecore CLI login has expired. Run "${loginCommand()}" in the project folder, then connect again.`,
+      );
+      e.code = 'LOGIN_EXPIRED';
+      e.detail = why;
       throw e;
     }
     if ([400, 401, 403].includes(res.status) && body && body.grant_type === 'client_credentials') {
-      const e = new Error(`The automation client was rejected (${why}). Check the client ID and secret, and that the client belongs to this organization.`);
+      const e = new Error(
+        `The automation client was rejected (${why}). Check the client ID and secret, and that the client belongs to this organization.`,
+      );
       e.code = 'CLIENT_REJECTED';
       throw e;
     }
@@ -55,15 +70,25 @@ async function postToken(fetchImpl, authority, body) {
  * Token from an environment automation client (Deploy app > Credentials > Environment > Automation).
  * This is the recommended mode: read-only use, no interactive login, the token lasts about 24 hours.
  */
-function automationClientProvider({ clientId, clientSecret, authority = DEFAULT_AUTHORITY, audience = DEFAULT_AUDIENCE, fetchImpl = fetch }) {
-  if (!clientId || !clientSecret) throw new Error('Client ID and client secret are required for automation-client auth.');
+function automationClientProvider({
+  clientId,
+  clientSecret,
+  authority = DEFAULT_AUTHORITY,
+  audience = DEFAULT_AUDIENCE,
+  fetchImpl = fetch,
+}) {
+  if (!clientId || !clientSecret)
+    throw new Error('Client ID and client secret are required for automation-client auth.');
   let cached = null;
   return {
     mode: 'automation',
     async getToken(force = false) {
       if (!force && cached && isFresh(cached)) return cached;
       const json = await postToken(fetchImpl, authority, {
-        client_id: clientId, client_secret: clientSecret, audience, grant_type: 'client_credentials',
+        client_id: clientId,
+        client_secret: clientSecret,
+        audience,
+        grant_type: 'client_credentials',
       });
       cached = json.access_token;
       return cached;
@@ -84,15 +109,26 @@ function cliSessionProvider({ endpoint, fetchImpl = fetch }) {
       if (!force && isFresh(access)) return access;
       if (endpoint.refreshToken && endpoint.clientId) {
         const json = await postToken(fetchImpl, endpoint.authority, {
-          grant_type: 'refresh_token', client_id: endpoint.clientId, refresh_token: endpoint.refreshToken,
+          grant_type: 'refresh_token',
+          client_id: endpoint.clientId,
+          refresh_token: endpoint.refreshToken,
         });
         access = json.access_token;
         return access;
       }
       if (access) return access; // No expiry info, so try it anyway.
-      throw new Error(`No CLI session token found. Run "${loginCommand()}" in your project folder, or use an automation client.`);
+      throw new Error(
+        `No CLI session token found. Run "${loginCommand()}" in your project folder, or use an automation client.`,
+      );
     },
   };
 }
 
-module.exports = { automationClientProvider, cliSessionProvider, jwtExpiry, isFresh, DEFAULT_AUTHORITY, DEFAULT_AUDIENCE };
+module.exports = {
+  automationClientProvider,
+  cliSessionProvider,
+  jwtExpiry,
+  isFresh,
+  DEFAULT_AUTHORITY,
+  DEFAULT_AUDIENCE,
+};

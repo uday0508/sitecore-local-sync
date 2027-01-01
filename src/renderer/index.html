@@ -1,66 +1,106 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:;" />
-  <title>DevSync for SitecoreAI</title>
-  <link rel="stylesheet" href="styles.css" />
-</head>
-<body>
-  <header class="topbar">
-    <div class="brand">
-      <div class="logo" aria-hidden="true"><span></span><span></span></div>
-      <span class="brand-name">DevSync</span>
-    </div>
-
-    <button class="pill" id="projectPill" title="Change project">
-      <span class="pill-label">Project</span><span id="projectName">—</span>
-    </button>
-
-    <button class="pill" id="connPill" title="Connection settings">
-      <span class="dot" id="connDot"></span>
-      <span id="connText">Not connected</span>
-    </button>
-
-    <div class="spacer"></div>
-
-    <button class="btn ghost small" id="doctorBtn" title="Check Docker, the local CM, the Sitecore CLI and your login">Check setup</button>
-
-    <div class="profile-bar">
-      <select id="profileSelect" title="Saved sync sets"><option value="">Unsaved selection</option></select>
-      <button class="btn ghost small" id="saveProfile">Save</button>
-      <button class="btn ghost small danger-text hidden" id="deleteProfile" title="Delete this saved profile">Delete</button>
-    </div>
-    <div class="demo-badge hidden" id="demoBadge">Demo</div>
-  </header>
-
-  <!-- Welcome: no project yet -->
-  <section class="welcome hidden" id="welcome">
-    <div class="welcome-card">
-      <div class="logo big" aria-hidden="true"><span></span><span></span></div>
-      <h1>Bring cloud content to your local CM</h1>
-      <p>Open your SitecoreAI solution folder, the one with <code>sitecore.json</code>. DevSync remembers it next time.</p>
-      <button class="btn primary big" id="welcomeOpen">Open project folder…</button>
-    </div>
-  </section>
-
-  <main class="app-layout" id="main">
-    <!-- LEFT: content picker -->
-    <section class="card pane">
-      <div class="card-head">
-        <h2><span class="num">1</span> Pick content</h2>
-        <input class="search" id="pathInput" placeholder="Search by name or ID, or go to a /path" title="Type a name and press Enter to search this site. A path (/sitecore/…) opens it. Esc goes back." spellcheck="false" />
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:;"
+    />
+    <title>DevSync for SitecoreAI</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <div class="logo" aria-hidden="true"><span></span><span></span></div>
+        <span class="brand-name">DevSync</span>
       </div>
-      <div class="sites" id="sites"></div>
-      <div class="tree" id="tree"><div class="empty">Connect to browse your content.</div></div>
+
+      <button class="pill" id="projectPill" title="Change project">
+        <span class="pill-label">Project</span><span id="projectName">—</span>
+      </button>
+
+      <button class="pill" id="connPill" title="Connection settings">
+        <span class="dot" id="connDot"></span>
+        <span id="connText">Not connected</span>
+      </button>
+
+      <div class="spacer"></div>
+
+      <button
+        class="btn ghost small"
+        id="doctorBtn"
+        title="Check Docker, the local CM, the Sitecore CLI and your login"
+      >
+        Check setup
+      </button>
+
+      <div class="profile-bar">
+        <select id="profileSelect" title="Saved sync sets">
+          <option value="">Unsaved selection</option>
+        </select>
+        <button class="btn ghost small" id="saveProfile">Save</button>
+        <button class="btn ghost small danger-text hidden" id="deleteProfile" title="Delete this saved profile">
+          Delete
+        </button>
+      </div>
+      <div class="demo-badge hidden" id="demoBadge">Demo</div>
+    </header>
+
+    <!-- Welcome: no project yet -->
+    <section class="welcome hidden" id="welcome">
+      <div class="welcome-card">
+        <div class="logo big" aria-hidden="true"><span></span><span></span></div>
+        <h1>Bring cloud content to your local CM</h1>
+        <p>
+          Open your SitecoreAI solution folder, the one with <code>sitecore.json</code>. DevSync remembers it next time.
+        </p>
+        <button class="btn primary big" id="welcomeOpen">Open project folder…</button>
+      </div>
     </section>
 
-    <div class="gutter v" data-g="g1" role="separator" aria-orientation="vertical" aria-label="Resize Pick content and Sync to local" tabindex="0" title="Drag to resize · double-click to reset"></div>
-    <div class="gutter h" data-g="g3" role="separator" aria-orientation="horizontal" aria-label="Resize Pick content and Sync to local" tabindex="0" title="Drag to resize · double-click to reset"></div>
+    <main class="app-layout" id="main">
+      <!-- LEFT: content picker -->
+      <section class="card pane">
+        <div class="card-head">
+          <h2><span class="num">1</span> Pick content</h2>
+          <input
+            class="search"
+            id="pathInput"
+            placeholder="Search by name or ID, or go to a /path"
+            title="Type a name and press Enter to search this site. A path (/sitecore/…) opens it. Esc goes back."
+            spellcheck="false"
+          />
+        </div>
+        <div class="sites" id="sites"></div>
+        <div class="tree" id="tree"><div class="empty">Connect to browse your content.</div></div>
+      </section>
 
-    <!-- MIDDLE: sync -->
-    <section class="card pane sync-pane">
-        <div class="card-head"><h2><span class="num">2</span> <span id="syncTitle">Sync to local</span></h2><span class="count" id="selCount">0 selected</span></div>
+      <div
+        class="gutter v"
+        data-g="g1"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize Pick content and Sync to local"
+        tabindex="0"
+        title="Drag to resize · double-click to reset"
+      ></div>
+      <div
+        class="gutter h"
+        data-g="g3"
+        role="separator"
+        aria-orientation="horizontal"
+        aria-label="Resize Pick content and Sync to local"
+        tabindex="0"
+        title="Drag to resize · double-click to reset"
+      ></div>
+
+      <!-- MIDDLE: sync -->
+      <section class="card pane sync-pane">
+        <div class="card-head">
+          <h2><span class="num">2</span> <span id="syncTitle">Sync to local</span></h2>
+          <span class="count" id="selCount">0 selected</span>
+        </div>
 
         <!-- Anything that stops a sync (local CM down, not connected…) shows here, at the top, with the fix. -->
         <div class="ready-banner hidden" id="readyBanner" role="alert">
@@ -68,28 +108,42 @@
           <div class="ready-body">
             <b id="readyTitle"></b>
             <div class="ready-fix" id="readyFix"></div>
-            <div class="ready-cmd hidden" id="readyCmd"><code id="readyCmdText"></code><button type="button" class="link" id="readyCmdCopy">Copy</button></div>
+            <div class="ready-cmd hidden" id="readyCmd">
+              <code id="readyCmdText"></code><button type="button" class="link" id="readyCmdCopy">Copy</button>
+            </div>
             <div class="ready-actions" id="readyActions"></div>
           </div>
         </div>
 
-        <div class="sel-list" id="selection"><div class="empty small">Nothing selected yet. Tick items in the tree.</div></div>
+        <div class="sel-list" id="selection">
+          <div class="empty small">Nothing selected yet. Tick items in the tree.</div>
+        </div>
 
         <div class="auto-note hidden" id="autoNote"></div>
 
         <div class="opts">
-          <label class="switch opt" title="Syncs only items changed in the cloud since the last sync of this profile, in every language, and removes items deleted in the cloud.">
+          <label
+            class="switch opt"
+            title="Syncs only items changed in the cloud since the last sync of this profile, in every language, and removes items deleted in the cloud."
+          >
             <input type="checkbox" id="optDelta" />
             <span class="track"></span>
             <span class="opt-l">Only changes since last sync</span>
             <small class="opt-s" id="lastSyncText"></small>
           </label>
-          <label class="switch opt" title="Also brings the images and files the pages use. Without it, images show as missing locally.">
+          <label
+            class="switch opt"
+            title="Also brings the images and files the pages use. Without it, images show as missing locally."
+          >
             <input type="checkbox" id="includeMedia" />
             <span class="track"></span>
             <span class="opt-l">Include media</span>
           </label>
-          <label class="switch opt" id="maskSwitch" title="Blanks fields like Email and Phone and scrubs email addresses before content reaches your machine.">
+          <label
+            class="switch opt"
+            id="maskSwitch"
+            title="Blanks fields like Email and Phone and scrubs email addresses before content reaches your machine."
+          >
             <input type="checkbox" id="maskOn" />
             <span class="track"></span>
             <span class="opt-l">Mask personal data</span>
@@ -97,7 +151,13 @@
         </div>
 
         <div class="sync-actions">
-          <button class="btn primary big full" id="syncBtn" title="Brings everything the selected items need: templates, renderings, datasources, media and parent folders. Nothing on your machine is deleted without asking.">Sync to local</button>
+          <button
+            class="btn primary big full"
+            id="syncBtn"
+            title="Brings everything the selected items need: templates, renderings, datasources, media and parent folders. Nothing on your machine is deleted without asking."
+          >
+            Sync to local
+          </button>
           <div class="sync-reason hidden" id="syncReason" aria-live="polite"></div>
           <div class="sub-actions">
             <button class="link" id="previewBtn">Preview first</button>
@@ -106,13 +166,23 @@
             <button class="link danger hidden" id="cancelBtn">Cancel</button>
           </div>
         </div>
-    </section>
+      </section>
 
-    <div class="gutter v" data-g="g2" role="separator" aria-orientation="vertical" aria-label="Resize Activity" tabindex="0" title="Drag to resize · double-click to reset"></div>
+      <div
+        class="gutter v"
+        data-g="g2"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize Activity"
+        tabindex="0"
+        title="Drag to resize · double-click to reset"
+      ></div>
 
-    <!-- RIGHT: activity -->
-    <section class="card pane activity-pane">
-        <div class="card-head"><h2><span class="num">3</span> Activity</h2></div>
+      <!-- RIGHT: activity -->
+      <section class="card pane activity-pane">
+        <div class="card-head">
+          <h2><span class="num">3</span> Activity</h2>
+        </div>
         <ol class="steps" id="steps">
           <li data-step="plan">Plan</li>
           <li data-step="pull">Pull</li>
@@ -125,154 +195,189 @@
           <button data-tab="plan" class="on">Plan <span class="count" id="planCount">0</span></button>
           <button data-tab="report">Report <span class="count" id="reportCount">0</span></button>
           <button data-tab="log">Log</button>
-          <button class="link right" id="openWs" title="DevSync's data folder for this project (outside your repo)">Open data folder</button>
+          <button class="link right" id="openWs" title="DevSync's data folder for this project (outside your repo)">
+            Open data folder
+          </button>
         </div>
-        <div class="tab-body" data-body="plan" id="planBody"><div class="empty small">The plan appears here: every item, in push order.</div></div>
-        <div class="tab-body hidden" data-body="report" id="reportBody"><div class="empty small">After a sync, every item that needs attention is listed here with how to fix it.</div></div>
+        <div class="tab-body" data-body="plan" id="planBody">
+          <div class="empty small">The plan appears here: every item, in push order.</div>
+        </div>
+        <div class="tab-body hidden" data-body="report" id="reportBody">
+          <div class="empty small">
+            After a sync, every item that needs attention is listed here with how to fix it.
+          </div>
+        </div>
         <div class="tab-body hidden log" data-body="log" id="logBody"></div>
-    </section>
-  </main>
+      </section>
+    </main>
 
-  <!-- Connection dialog -->
-  <dialog id="connDialog">
-    <form method="dialog" class="dialog">
-      <div class="dialog-head"><h2>Connection</h2><button class="icon-btn" value="close" title="Close">✕</button></div>
-
-      <div class="grid2">
-        <label>From (cloud)<select id="source"></select></label>
-        <label>To<select id="target"></select></label>
-      </div>
-      <div class="hint hidden" id="copyNote">Copies with Sitecore's Content Transfer API. Needs Org Admin or Owner, or an automation client.</div>
-
-      <div class="notice hidden" id="noCloud">No cloud environment yet. Add one below.</div>
-      <button type="button" class="link left" id="toggleAddEnv">+ Add cloud environment</button>
-      <div class="addenv hidden" id="addEnv">
-        <div class="row">
-          <button type="button" class="btn small" id="loadProjects">Load my projects</button>
-          <select id="cloudProject" class="grow" disabled><option>—</option></select>
+    <!-- Connection dialog -->
+    <dialog id="connDialog">
+      <form method="dialog" class="dialog">
+        <div class="dialog-head">
+          <h2>Connection</h2>
+          <button class="icon-btn" value="close" title="Close">✕</button>
         </div>
-        <div class="org-line hidden" id="orgLine"></div>
-        <div class="envlist" id="envList"></div>
-        <div class="row">
-          <input id="envIdManual" class="grow" placeholder="…or paste an environment ID" spellcheck="false" />
-          <button type="button" class="btn small" id="connectManual">Add</button>
-        </div>
-      </div>
 
-      <div class="field-label">Sign in with</div>
-      <div class="seg" id="authMode">
-        <button type="button" data-mode="cli" class="on">My CLI login</button>
-        <button type="button" data-mode="automation">Automation client</button>
-      </div>
-      <div class="hint" id="authCli">Uses your <code id="loginCmd">dotnet sitecore cloud login</code>.</div>
-      <div id="authAutomation" class="hidden">
         <div class="grid2">
-          <label>Client ID <input id="clientId" autocomplete="off" spellcheck="false" /></label>
-          <label>Client secret <input id="clientSecret" type="password" autocomplete="off" /></label>
+          <label>From (cloud)<select id="source"></select></label>
+          <label>To<select id="target"></select></label>
         </div>
-        <label class="check"><input type="checkbox" id="remember" checked /> Remember (encrypted)</label>
-      </div>
-
-      <div id="targetAuth" class="hidden">
-        <div class="field-label">Target sign-in <span class="hint">(optional, else your CLI login)</span></div>
-        <div class="grid2">
-          <label>Client ID <input id="tgtClientId" autocomplete="off" spellcheck="false" /></label>
-          <label>Client secret <input id="tgtClientSecret" type="password" autocomplete="off" /></label>
+        <div class="hint hidden" id="copyNote">
+          Copies with Sitecore's Content Transfer API. Needs Org Admin or Owner, or an automation client.
         </div>
-      </div>
 
-      <div class="notice warn hidden" id="noSites">
-        <b id="noSitesMsg"></b>
-        <div class="hint" id="noSitesFix"></div>
-        <div class="row"><button type="button" class="btn small" id="reloginBtn">Switch organization</button><span class="hint" id="reloginNote"></span></div>
-      </div>
+        <div class="notice hidden" id="noCloud">No cloud environment yet. Add one below.</div>
+        <button type="button" class="link left" id="toggleAddEnv">+ Add cloud environment</button>
+        <div class="addenv hidden" id="addEnv">
+          <div class="row">
+            <button type="button" class="btn small" id="loadProjects">Load my projects</button>
+            <select id="cloudProject" class="grow" disabled>
+              <option>—</option>
+            </select>
+          </div>
+          <div class="org-line hidden" id="orgLine"></div>
+          <div class="envlist" id="envList"></div>
+          <div class="row">
+            <input id="envIdManual" class="grow" placeholder="…or paste an environment ID" spellcheck="false" />
+            <button type="button" class="btn small" id="connectManual">Add</button>
+          </div>
+        </div>
 
-      <div class="dialog-foot">
-        <button type="button" class="link" id="doctorLink">Check setup</button>
-        <span class="status" id="connStatus"></span>
-        <button type="button" class="btn primary" id="connectBtn">Connect</button>
-      </div>
-    </form>
-  </dialog>
+        <div class="field-label">Sign in with</div>
+        <div class="seg" id="authMode">
+          <button type="button" data-mode="cli" class="on">My CLI login</button>
+          <button type="button" data-mode="automation">Automation client</button>
+        </div>
+        <div class="hint" id="authCli">Uses your <code id="loginCmd">dotnet sitecore cloud login</code>.</div>
+        <div id="authAutomation" class="hidden">
+          <div class="grid2">
+            <label>Client ID <input id="clientId" autocomplete="off" spellcheck="false" /></label>
+            <label>Client secret <input id="clientSecret" type="password" autocomplete="off" /></label>
+          </div>
+          <label class="check"><input type="checkbox" id="remember" checked /> Remember (encrypted)</label>
+        </div>
 
-  <!-- Conflict dialog -->
-  <dialog id="conflictDialog">
-    <form method="dialog" class="dialog wide">
-      <div class="dialog-head"><h2>Local items don't match the cloud</h2></div>
-      <p class="hint" id="conflictIntro"></p>
-      <div class="conflict-list" id="conflictList"></div>
-      <div class="choice-grid">
-        <button class="choice" value="replace">
-          <b>Replace local with cloud</b>
-          <span>Local items here (and below) go to the local Recycle Bin, backed up by DevSync. The cloud versions are pushed.</span>
-        </button>
-        <button class="choice" value="skip">
-          <b>Keep local, skip these</b>
-          <span>Local items stay as they are. These cloud items (and below) are not pushed.</span>
-        </button>
-      </div>
-      <div class="notice hidden" id="conflictTplWarn">Some are <b>templates</b>: replacing them changes local template IDs, so local items and repo files using the old IDs stop matching.</div>
-      <div class="dialog-foot"><span class="grow"></span>
-        <button class="btn ghost" value="cancel">Cancel sync</button>
-      </div>
-    </form>
-  </dialog>
+        <div id="targetAuth" class="hidden">
+          <div class="field-label">Target sign-in <span class="hint">(optional, else your CLI login)</span></div>
+          <div class="grid2">
+            <label>Client ID <input id="tgtClientId" autocomplete="off" spellcheck="false" /></label>
+            <label>Client secret <input id="tgtClientSecret" type="password" autocomplete="off" /></label>
+          </div>
+        </div>
 
-  <!-- Save profile dialog -->
-  <dialog id="nameDialog">
-    <form method="dialog" class="dialog">
-      <div class="dialog-head"><h2>Save sync set</h2></div>
-      <label>Name<input id="profileNameInput" placeholder="e.g. Homepage + Products" spellcheck="false" /></label>
-      <div class="hint">Saved on this computer (not in your repo).</div>
-      <div class="dialog-foot"><span class="grow"></span>
-        <button class="btn ghost" value="cancel">Cancel</button>
-        <button class="btn primary" value="save" id="nameSave">Save</button>
-      </div>
-    </form>
-  </dialog>
+        <div class="notice warn hidden" id="noSites">
+          <b id="noSitesMsg"></b>
+          <div class="hint" id="noSitesFix"></div>
+          <div class="row">
+            <button type="button" class="btn small" id="reloginBtn">Switch organization</button
+            ><span class="hint" id="reloginNote"></span>
+          </div>
+        </div>
 
-  <!-- Copy to cloud environment: confirmation -->
-  <dialog id="copyDialog">
-    <form method="dialog" class="dialog">
-      <div class="dialog-head"><h2 id="copyTitle">Copy to environment</h2></div>
-      <p class="hint" id="copyIntro"></p>
-      <ul class="copy-facts" id="copyFacts"></ul>
-      <div class="notice hidden" id="copyProd">This looks like a <b>production</b> environment. Type its name to confirm.</div>
-      <label class="hidden" id="copyTypeLabel">Environment name<input id="copyTypeInput" autocomplete="off" spellcheck="false" /></label>
-      <div class="dialog-foot"><span class="grow"></span>
-        <button class="btn ghost" value="cancel">Cancel</button>
-        <button class="btn primary" value="copy" id="copyGo">Copy</button>
-      </div>
-    </form>
-  </dialog>
+        <div class="dialog-foot">
+          <button type="button" class="link" id="doctorLink">Check setup</button>
+          <span class="status" id="connStatus"></span>
+          <button type="button" class="btn primary" id="connectBtn">Connect</button>
+        </div>
+      </form>
+    </dialog>
 
-  <!-- Check setup -->
-  <dialog id="doctorDialog">
-    <form method="dialog" class="dialog wide">
-      <div class="dialog-head"><h2>Check setup</h2><button class="icon-btn" value="close" title="Close">✕</button></div>
-      <div class="doctor-list" id="doctorList"></div>
-      <div class="dialog-foot">
-        <span class="status" id="doctorSummary"></span>
-        <button type="button" class="btn small primary hidden" id="doctorFixAll">Fix all</button>
-        <button type="button" class="btn small" id="doctorAgain">Check again</button>
-      </div>
-    </form>
-  </dialog>
+    <!-- Conflict dialog -->
+    <dialog id="conflictDialog">
+      <form method="dialog" class="dialog wide">
+        <div class="dialog-head"><h2>Local items don't match the cloud</h2></div>
+        <p class="hint" id="conflictIntro"></p>
+        <div class="conflict-list" id="conflictList"></div>
+        <div class="choice-grid">
+          <button class="choice" value="replace">
+            <b>Replace local with cloud</b>
+            <span
+              >Local items here (and below) go to the local Recycle Bin, backed up by DevSync. The cloud versions are
+              pushed.</span
+            >
+          </button>
+          <button class="choice" value="skip">
+            <b>Keep local, skip these</b>
+            <span>Local items stay as they are. These cloud items (and below) are not pushed.</span>
+          </button>
+        </div>
+        <div class="notice hidden" id="conflictTplWarn">
+          Some are <b>templates</b>: replacing them changes local template IDs, so local items and repo files using the
+          old IDs stop matching.
+        </div>
+        <div class="dialog-foot">
+          <span class="grow"></span>
+          <button class="btn ghost" value="cancel">Cancel sync</button>
+        </div>
+      </form>
+    </dialog>
 
-  <!-- Generic confirmation (window.confirm is blocked inside VS Code) -->
-  <dialog id="askDialog">
-    <form method="dialog" class="dialog">
-      <div class="dialog-head"><h2 id="askTitle">Are you sure?</h2></div>
-      <p class="hint" id="askText"></p>
-      <div class="dialog-foot"><span class="grow"></span>
-        <button class="btn ghost" value="cancel">Cancel</button>
-        <button class="btn primary" value="ok" id="askOk">OK</button>
-      </div>
-    </form>
-  </dialog>
+    <!-- Save profile dialog -->
+    <dialog id="nameDialog">
+      <form method="dialog" class="dialog">
+        <div class="dialog-head"><h2>Save sync set</h2></div>
+        <label>Name<input id="profileNameInput" placeholder="e.g. Homepage + Products" spellcheck="false" /></label>
+        <div class="hint">Saved on this computer (not in your repo).</div>
+        <div class="dialog-foot">
+          <span class="grow"></span>
+          <button class="btn ghost" value="cancel">Cancel</button>
+          <button class="btn primary" value="save" id="nameSave">Save</button>
+        </div>
+      </form>
+    </dialog>
 
-  <div class="toast hidden" id="toast"></div>
-  <script src="demo.js"></script>
-  <script src="app.js"></script>
-</body>
+    <!-- Copy to cloud environment: confirmation -->
+    <dialog id="copyDialog">
+      <form method="dialog" class="dialog">
+        <div class="dialog-head"><h2 id="copyTitle">Copy to environment</h2></div>
+        <p class="hint" id="copyIntro"></p>
+        <ul class="copy-facts" id="copyFacts"></ul>
+        <div class="notice hidden" id="copyProd">
+          This looks like a <b>production</b> environment. Type its name to confirm.
+        </div>
+        <label class="hidden" id="copyTypeLabel"
+          >Environment name<input id="copyTypeInput" autocomplete="off" spellcheck="false"
+        /></label>
+        <div class="dialog-foot">
+          <span class="grow"></span>
+          <button class="btn ghost" value="cancel">Cancel</button>
+          <button class="btn primary" value="copy" id="copyGo">Copy</button>
+        </div>
+      </form>
+    </dialog>
+
+    <!-- Check setup -->
+    <dialog id="doctorDialog">
+      <form method="dialog" class="dialog wide">
+        <div class="dialog-head">
+          <h2>Check setup</h2>
+          <button class="icon-btn" value="close" title="Close">✕</button>
+        </div>
+        <div class="doctor-list" id="doctorList"></div>
+        <div class="dialog-foot">
+          <span class="status" id="doctorSummary"></span>
+          <button type="button" class="btn small primary hidden" id="doctorFixAll">Fix all</button>
+          <button type="button" class="btn small" id="doctorAgain">Check again</button>
+        </div>
+      </form>
+    </dialog>
+
+    <!-- Generic confirmation (window.confirm is blocked inside VS Code) -->
+    <dialog id="askDialog">
+      <form method="dialog" class="dialog">
+        <div class="dialog-head"><h2 id="askTitle">Are you sure?</h2></div>
+        <p class="hint" id="askText"></p>
+        <div class="dialog-foot">
+          <span class="grow"></span>
+          <button class="btn ghost" value="cancel">Cancel</button>
+          <button class="btn primary" value="ok" id="askOk">OK</button>
+        </div>
+      </form>
+    </dialog>
+
+    <div class="toast hidden" id="toast"></div>
+    <script src="demo.js"></script>
+    <script src="app.js"></script>
+  </body>
 </html>

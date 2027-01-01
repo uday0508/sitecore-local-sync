@@ -49,21 +49,34 @@ function saveReport(projectRoot, report) {
 }
 
 function loadLastReport(projectRoot) {
-  try { return JSON.parse(fs.readFileSync(path.join(projectDataDir(projectRoot), 'last-report.json'), 'utf8')); } catch { return null; }
+  try {
+    return JSON.parse(fs.readFileSync(path.join(projectDataDir(projectRoot), 'last-report.json'), 'utf8'));
+  } catch {
+    return null;
+  }
 }
 
-const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const esc = (s) =>
+  String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
 function toCsv(report) {
   const q = (s) => `"${String(s == null ? '' : s).replace(/"/g, '""')}"`;
-  const rows = [['Type', 'Severity', 'Path', 'Item ID', 'Template ID', 'Items affected', 'What happened', 'How to fix']];
-  for (const i of report.issues) rows.push([TYPE_LABEL[i.type] || i.type, i.severity, i.path, i.id, i.templateId, i.items, i.detail, i.fix]);
+  const rows = [
+    ['Type', 'Severity', 'Path', 'Item ID', 'Template ID', 'Items affected', 'What happened', 'How to fix'],
+  ];
+  for (const i of report.issues)
+    rows.push([TYPE_LABEL[i.type] || i.type, i.severity, i.path, i.id, i.templateId, i.items, i.detail, i.fix]);
   return '﻿' + rows.map((r) => r.map(q).join(',')).join('\r\n') + '\r\n';
 }
 
 function toHtml(report) {
   const c = report.counts || {};
-  const rows = report.issues.map((i) => `<tr class="${esc(i.severity)}"><td>${esc(TYPE_LABEL[i.type] || i.type)}</td><td class="mono">${esc(i.path)}</td><td class="mono">${esc(i.id || '')}${i.templateId ? `<br><small>template ${esc(i.templateId)}</small>` : ''}</td><td>${esc(i.detail)}</td><td>${esc(i.fix || '')}</td></tr>`).join('');
+  const rows = report.issues
+    .map(
+      (i) =>
+        `<tr class="${esc(i.severity)}"><td>${esc(TYPE_LABEL[i.type] || i.type)}</td><td class="mono">${esc(i.path)}</td><td class="mono">${esc(i.id || '')}${i.templateId ? `<br><small>template ${esc(i.templateId)}</small>` : ''}</td><td>${esc(i.detail)}</td><td>${esc(i.fix || '')}</td></tr>`,
+    )
+    .join('');
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>DevSync report ${esc(report.at)}</title>
 <style>body{font:14px/1.5 Segoe UI,system-ui,sans-serif;margin:32px;color:#1d2330}h1{font-size:20px;margin:0 0 4px}.meta{color:#5b6475;margin-bottom:18px}
 .status{display:inline-block;padding:2px 10px;border-radius:99px;font-weight:600;font-size:12px}.ok{background:#e3f6ec;color:#17784a}.fail{background:#fde8e6;color:#b4332a}.warnings{background:#fff3dd;color:#94600b}
@@ -74,7 +87,15 @@ table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:8px;bord
 <div class="meta">${esc(report.profile)} · ${esc(report.source)} → ${esc(report.target)} · ${esc(new Date(report.at).toLocaleString())} · ${esc(report.mode)}${report.dryRun ? ' (dry run)' : ''} · ${Math.round((report.durationMs || 0) / 1000)}s</div>
 <span class="status ${report.status === 'failed' ? 'fail' : report.status === 'cancelled' || report.issues.some((i) => i.severity === 'warning') ? 'warnings' : 'ok'}">${report.status === 'failed' ? 'Failed' : report.status === 'cancelled' ? 'Cancelled' : report.issues.some((i) => i.severity === 'warning') ? 'Completed with warnings' : 'Completed'}</span>
 ${report.error ? `<p><b>Error:</b> ${esc(report.error)}</p>` : ''}
-<div class="kpis"><div class="kpi"><b>${c.pulledFiles ?? 0}</b>items pulled</div><div class="kpi"><b>${c.includes ?? 0}</b>includes</div><div class="kpi"><b>${c.alreadyLocal ?? 0}</b>already on machine</div><div class="kpi"><b>${c.skippedItems ?? 0}</b>items skipped</div><div class="kpi"><b>${c.conflicts ?? 0}</b>conflicts</div><div class="kpi"><b>${c.deletedInCloud ?? 0}</b>deleted in cloud</div>${c.changedByLanguage && Object.keys(c.changedByLanguage).length ? `<div class="kpi"><b>${Object.values(c.changedByLanguage).reduce((a, b) => a + b, 0)}</b>changed: ${esc(Object.entries(c.changedByLanguage).map(([l, n]) => `${l} ${n}`).join(' · '))}</div>` : ''}</div>
+<div class="kpis"><div class="kpi"><b>${c.pulledFiles ?? 0}</b>items pulled</div><div class="kpi"><b>${c.includes ?? 0}</b>includes</div><div class="kpi"><b>${c.alreadyLocal ?? 0}</b>already on machine</div><div class="kpi"><b>${c.skippedItems ?? 0}</b>items skipped</div><div class="kpi"><b>${c.conflicts ?? 0}</b>conflicts</div><div class="kpi"><b>${c.deletedInCloud ?? 0}</b>deleted in cloud</div>${
+    c.changedByLanguage && Object.keys(c.changedByLanguage).length
+      ? `<div class="kpi"><b>${Object.values(c.changedByLanguage).reduce((a, b) => a + b, 0)}</b>changed: ${esc(
+          Object.entries(c.changedByLanguage)
+            .map(([l, n]) => `${l} ${n}`)
+            .join(' · '),
+        )}</div>`
+      : ''
+  }</div>
 ${report.issues.length ? `<table><thead><tr><th>Type</th><th>Path</th><th>ID</th><th>What happened</th><th>How to fix</th></tr></thead><tbody>${rows}</tbody></table>` : '<p>No items needed attention.</p>'}
 </body></html>`;
 }

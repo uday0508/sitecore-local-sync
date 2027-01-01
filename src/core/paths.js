@@ -17,7 +17,8 @@ const crypto = require('crypto');
  */
 function dataRoot() {
   if (process.env.DEVSYNC_HOME) return process.env.DEVSYNC_HOME;
-  if (process.platform === 'win32') return path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'DevSync');
+  if (process.platform === 'win32')
+    return path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'DevSync');
   if (process.platform === 'darwin') return path.join(os.homedir(), 'Library', 'Application Support', 'DevSync');
   return path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'), 'devsync');
 }
@@ -33,21 +34,38 @@ function projectDataDir(projectRoot) {
   const dir = path.join(dataRoot(), 'projects', projectId(projectRoot));
   fs.mkdirSync(dir, { recursive: true });
   const info = path.join(dir, 'project.json');
-  if (!fs.existsSync(info)) fs.writeFileSync(info, JSON.stringify({ root: path.resolve(projectRoot), created: new Date().toISOString() }, null, 2));
+  if (!fs.existsSync(info))
+    fs.writeFileSync(
+      info,
+      JSON.stringify({ root: path.resolve(projectRoot), created: new Date().toISOString() }, null, 2),
+    );
   return dir;
 }
 
 /** The folder older versions created inside the project. */
-function legacyDir(projectRoot) { return path.join(projectRoot, '.devsync'); }
+function legacyDir(projectRoot) {
+  return path.join(projectRoot, '.devsync');
+}
 
 function folderSize(dir) {
   let n = 0;
   const walk = (d) => {
     let entries = [];
-    try { entries = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
+    try {
+      entries = fs.readdirSync(d, { withFileTypes: true });
+    } catch {
+      return;
+    }
     for (const e of entries) {
       const p = path.join(d, e.name);
-      if (e.isDirectory()) walk(p); else { try { n += fs.statSync(p).size; } catch { /* ignore */ } }
+      if (e.isDirectory()) walk(p);
+      else {
+        try {
+          n += fs.statSync(p).size;
+        } catch {
+          /* ignore */
+        }
+      }
     }
   };
   walk(dir);
@@ -67,7 +85,10 @@ function migrateLegacy(projectRoot) {
   for (const f of ['profiles.json', 'state.json']) {
     const from = path.join(old, f);
     const to = path.join(dest, f);
-    if (fs.existsSync(from) && !fs.existsSync(to)) { fs.copyFileSync(from, to); moved.push(f); }
+    if (fs.existsSync(from) && !fs.existsSync(to)) {
+      fs.copyFileSync(from, to);
+      moved.push(f);
+    }
   }
   return { found: true, path: old, bytes: folderSize(old), moved };
 }
@@ -84,7 +105,17 @@ function pruneBackups(projectRoot, keep = 5) {
   const dir = path.join(projectDataDir(projectRoot), 'backups');
   if (!fs.existsSync(dir)) return;
   const all = fs.readdirSync(dir).sort();
-  for (const d of all.slice(0, Math.max(0, all.length - keep))) fs.rmSync(path.join(dir, d), { recursive: true, force: true });
+  for (const d of all.slice(0, Math.max(0, all.length - keep)))
+    fs.rmSync(path.join(dir, d), { recursive: true, force: true });
 }
 
-module.exports = { dataRoot, projectId, projectDataDir, legacyDir, migrateLegacy, removeLegacy, pruneBackups, folderSize };
+module.exports = {
+  dataRoot,
+  projectId,
+  projectDataDir,
+  legacyDir,
+  migrateLegacy,
+  removeLegacy,
+  pruneBackups,
+  folderSize,
+};

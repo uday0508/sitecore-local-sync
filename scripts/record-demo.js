@@ -14,17 +14,29 @@ const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
 
-const W = 1280, H = 800, FPS = 12, OUT_W = 1000;
+const W = 1280,
+  H = 800,
+  FPS = 12,
+  OUT_W = 1000;
 const root = path.join(__dirname, '..');
 const frames = []; // { t, png }
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 app.disableHardwareAcceleration();
 app.whenReady().then(async () => {
-  const win = new BrowserWindow({ width: W, height: H, show: false, useContentSize: true, webPreferences: { offscreen: true, contextIsolation: true, sandbox: true } });
+  const win = new BrowserWindow({
+    width: W,
+    height: H,
+    show: false,
+    useContentSize: true,
+    webPreferences: { offscreen: true, contextIsolation: true, sandbox: true },
+  });
   win.webContents.setFrameRate(30);
-  let recording = false; let t0 = 0;
-  win.webContents.on('paint', (_e, _dirty, image) => { if (recording) frames.push({ t: Date.now() - t0, png: image.toPNG() }); });
+  let recording = false;
+  let t0 = 0;
+  win.webContents.on('paint', (_e, _dirty, image) => {
+    if (recording) frames.push({ t: Date.now() - t0, png: image.toPNG() });
+  });
   await win.loadFile(path.join(root, 'src', 'renderer', 'index.html'));
   await wait(2000);
   const js = (code) => win.webContents.executeJavaScript(`(async () => { ${code} })()`);
@@ -51,39 +63,59 @@ app.whenReady().then(async () => {
     return 1;`);
   await wait(300);
 
-  recording = true; t0 = Date.now();
+  recording = true;
+  t0 = Date.now();
   await wait(700);
   // 1. Connect
-  await js(`await __click(document.getElementById('connPill'));`); await wait(700);
-  await js(`await __click(document.getElementById('connectBtn'));`); await wait(1400);
+  await js(`await __click(document.getElementById('connPill'));`);
+  await wait(700);
+  await js(`await __click(document.getElementById('connectBtn'));`);
+  await wait(1400);
   // 2. Pick a site, open Home, tick two pages
-  await js(`await __click(__find('#sites .chip', 'Acme Global'));`); await wait(900);
-  await js(`await __click(__node('Home').querySelector('.twisty'));`); await wait(600);
-  await js(`await __click(__node('Products').querySelector('input'));`); await wait(400);
-  await js(`await __click(__node('Contact').querySelector('input'));`); await wait(900);
+  await js(`await __click(__find('#sites .chip', 'Acme Global'));`);
+  await wait(900);
+  await js(`await __click(__node('Home').querySelector('.twisty'));`);
+  await wait(600);
+  await js(`await __click(__node('Products').querySelector('input'));`);
+  await wait(400);
+  await js(`await __click(__node('Contact').querySelector('input'));`);
+  await wait(900);
   // 3. Sync to local; answer the "local items don't match" choice; watch it finish
   await js(`await __click(document.getElementById('syncBtn'));`);
-  await js(`document.getElementById('__cur').style.left = '1150px'; document.getElementById('__cur').style.top = '560px'; return 1;`);
+  await js(
+    `document.getElementById('__cur').style.left = '1150px'; document.getElementById('__cur').style.top = '560px'; return 1;`,
+  );
   let answered = false;
   for (let i = 0; i < 150; i++) {
     await wait(200);
-    if (!answered && await js(`const b = [...document.querySelectorAll('dialog[open] button')].find((x) => /Replace local with cloud/.test(x.textContent)); return !!b`)) {
+    if (
+      !answered &&
+      (await js(
+        `const b = [...document.querySelectorAll('dialog[open] button')].find((x) => /Replace local with cloud/.test(x.textContent)); return !!b`,
+      ))
+    ) {
       await wait(1500);
-      await js(`await __click([...document.querySelectorAll('dialog[open] button')].find((x) => /Replace local with cloud/.test(x.textContent)));`);
+      await js(
+        `await __click([...document.querySelectorAll('dialog[open] button')].find((x) => /Replace local with cloud/.test(x.textContent)));`,
+      );
       answered = true;
-      await js(`document.getElementById('__cur').style.left = '1150px'; document.getElementById('__cur').style.top = '560px'; return 1;`);
+      await js(
+        `document.getElementById('__cur').style.left = '1150px'; document.getElementById('__cur').style.top = '560px'; return 1;`,
+      );
     }
     if (await js(`return /items synced to/.test(document.getElementById('summary').textContent)`)) break;
   }
   await wait(1500);
   // 4. The report
-  await js(`await __click(__find('#tabs button', 'Report'));`); await wait(3000);
+  await js(`await __click(__find('#tabs button', 'Report'));`);
+  await wait(3000);
   recording = false;
 
   // Constant frame rate: for each tick, the last frame painted before it.
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'devsync-demo-'));
   const end = frames.length ? frames[frames.length - 1].t : 0;
-  let k = 0, i = 0;
+  let k = 0,
+    i = 0;
   for (let t = 0; t <= end; t += 1000 / FPS) {
     while (i + 1 < frames.length && frames[i + 1].t <= t) i++;
     fs.writeFileSync(path.join(tmp, `f${String(k++).padStart(5, '0')}.png`), frames[i].png);
@@ -91,10 +123,25 @@ app.whenReady().then(async () => {
   const gif = path.join(root, 'docs', 'demo.gif');
   fs.mkdirSync(path.dirname(gif), { recursive: true });
   const filters = `fps=${FPS},scale=${OUT_W}:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=128:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle`;
-  execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', String(FPS), '-i', path.join(tmp, 'f%05d.png'), '-vf', filters, '-loop', '0', gif]);
+  execFileSync('ffmpeg', [
+    '-y',
+    '-loglevel',
+    'error',
+    '-framerate',
+    String(FPS),
+    '-i',
+    path.join(tmp, 'f%05d.png'),
+    '-vf',
+    filters,
+    '-loop',
+    '0',
+    gif,
+  ]);
   fs.mkdirSync(path.join(root, 'extension', 'media'), { recursive: true });
   fs.copyFileSync(gif, path.join(root, 'extension', 'media', 'demo.gif'));
   fs.rmSync(tmp, { recursive: true, force: true });
-  console.log(`demo.gif: ${k} frames, ${(end / 1000).toFixed(1)} s, ${(fs.statSync(gif).size / 1048576).toFixed(2)} MB`);
+  console.log(
+    `demo.gif: ${k} frames, ${(end / 1000).toFixed(1)} s, ${(fs.statSync(gif).size / 1048576).toFixed(2)} MB`,
+  );
   app.quit();
 });

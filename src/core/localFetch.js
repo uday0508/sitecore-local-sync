@@ -30,7 +30,8 @@ const CERT_ERRORS = /SELF_SIGNED|UNABLE_TO_VERIFY|UNABLE_TO_GET_ISSUER|CERT_|DEP
 function mkcertRootCandidates(env = process.env, platform = process.platform, home = os.homedir()) {
   const list = [];
   if (env.CAROOT) list.push(path.join(env.CAROOT, 'rootCA.pem'));
-  if (platform === 'win32') list.push(path.join(env.LOCALAPPDATA || path.join(home, 'AppData', 'Local'), 'mkcert', 'rootCA.pem'));
+  if (platform === 'win32')
+    list.push(path.join(env.LOCALAPPDATA || path.join(home, 'AppData', 'Local'), 'mkcert', 'rootCA.pem'));
   else if (platform === 'darwin') list.push(path.join(home, 'Library', 'Application Support', 'mkcert', 'rootCA.pem'));
   else list.push(path.join(env.XDG_DATA_HOME || path.join(home, '.local', 'share'), 'mkcert', 'rootCA.pem'));
   return list;
@@ -41,17 +42,25 @@ function extraCaBundle({ configuredPath = '', candidates = mkcertRootCandidates(
   const pems = [...tls.rootCertificates];
   const sources = [];
   try {
-    if (typeof tls.getCACertificates === 'function') { pems.push(...tls.getCACertificates('system')); sources.push('OS certificate store'); }
-  } catch { /* older Node: no system store API */ }
+    if (typeof tls.getCACertificates === 'function') {
+      pems.push(...tls.getCACertificates('system'));
+      sources.push('OS certificate store');
+    }
+  } catch {
+    /* older Node: no system store API */
+  }
   const files = [configuredPath, ...candidates].filter(Boolean);
   for (const f of files) {
     try {
       const text = fs.readFileSync(f, 'utf8');
       const blocks = text.match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g) || [];
-      if (blocks.length) { pems.push(...blocks); sources.push(f); }
-      else if (f === configuredPath) throw new Error(`${f} contains no PEM certificate.`);
+      if (blocks.length) {
+        pems.push(...blocks);
+        sources.push(f);
+      } else if (f === configuredPath) throw new Error(`${f} contains no PEM certificate.`);
     } catch (e) {
-      if (f === configuredPath && configuredPath) throw new Error(`Can't read devsync.localCaCertificate (${f}): ${e.message}`);
+      if (f === configuredPath && configuredPath)
+        throw new Error(`Can't read devsync.localCaCertificate (${f}): ${e.message}`);
     }
   }
   return { ca: pems, sources };
@@ -65,26 +74,36 @@ function request(url, opts = {}, tlsOptions = {}) {
     const lib = u.protocol === 'http:' ? http : https;
     const body = opts.body == null ? null : Buffer.from(String(opts.body));
     const headers = { ...(opts.headers || {}) };
-    if (body && !Object.keys(headers).some((k) => k.toLowerCase() === 'content-length')) headers['Content-Length'] = body.length;
-    const req = lib.request(u, { method: opts.method || 'GET', headers, ...(u.protocol === 'https:' ? tlsOptions : {}) }, (res) => {
-      const chunks = [];
-      res.on('data', (c) => chunks.push(c));
-      res.on('end', () => {
-        const text = Buffer.concat(chunks).toString('utf8');
-        resolve({
-          status: res.statusCode,
-          ok: res.statusCode >= 200 && res.statusCode < 300,
-          headers: { get: (k) => res.headers[String(k).toLowerCase()] ?? null },
-          text: async () => text,
-          json: async () => JSON.parse(text),
+    if (body && !Object.keys(headers).some((k) => k.toLowerCase() === 'content-length'))
+      headers['Content-Length'] = body.length;
+    const req = lib.request(
+      u,
+      { method: opts.method || 'GET', headers, ...(u.protocol === 'https:' ? tlsOptions : {}) },
+      (res) => {
+        const chunks = [];
+        res.on('data', (c) => chunks.push(c));
+        res.on('end', () => {
+          const text = Buffer.concat(chunks).toString('utf8');
+          resolve({
+            status: res.statusCode,
+            ok: res.statusCode >= 200 && res.statusCode < 300,
+            headers: { get: (k) => res.headers[String(k).toLowerCase()] ?? null },
+            text: async () => text,
+            json: async () => JSON.parse(text),
+          });
         });
-      });
-      res.on('error', reject);
-    });
+        res.on('error', reject);
+      },
+    );
     const onAbort = () => req.destroy(abortError(signal));
     if (signal) signal.addEventListener('abort', onAbort, { once: true });
-    req.on('error', (e) => { if (signal) signal.removeEventListener('abort', onAbort); reject(e); });
-    req.on('close', () => { if (signal) signal.removeEventListener('abort', onAbort); });
+    req.on('error', (e) => {
+      if (signal) signal.removeEventListener('abort', onAbort);
+      reject(e);
+    });
+    req.on('close', () => {
+      if (signal) signal.removeEventListener('abort', onAbort);
+    });
     if (body) req.write(body);
     req.end();
   });
@@ -93,7 +112,9 @@ function request(url, opts = {}, tlsOptions = {}) {
 function abortError(signal) {
   const r = signal && signal.reason;
   if (r && (r.name === 'TimeoutError' || r.name === 'AbortError')) return r;
-  const e = new Error('The operation was aborted'); e.name = 'AbortError'; return e;
+  const e = new Error('The operation was aborted');
+  e.name = 'AbortError';
+  return e;
 }
 
 /**
@@ -111,14 +132,18 @@ function createLocalFetch({ getConfiguredCa = () => '', candidates, log = () => 
     } catch (e) {
       if (!CERT_ERRORS.test(`${e.code || ''} ${e.message}`)) throw e;
       const bundle = extraCaBundle({ configuredPath: getConfiguredCa(), candidates });
-      log(`Local CM certificate not trusted by default (${e.code || e.message}). Retrying with: ${bundle.sources.join(', ') || 'Node roots only'}.`);
+      log(
+        `Local CM certificate not trusted by default (${e.code || e.message}). Retrying with: ${bundle.sources.join(', ') || 'Node roots only'}.`,
+      );
       try {
         const res = await request(url, opts, { ca: bundle.ca });
         explicit = bundle.ca;
         return res;
       } catch (e2) {
         if (!CERT_ERRORS.test(`${e2.code || ''} ${e2.message}`)) throw e2;
-        const err = new Error(`DevSync can't verify the HTTPS certificate of ${host} (${e2.code || e2.message}). Run "mkcert -install" (or your project's init.ps1), or set "devsync.localCaCertificate" to the root certificate (rootCA.pem) that signed it.`);
+        const err = new Error(
+          `DevSync can't verify the HTTPS certificate of ${host} (${e2.code || e2.message}). Run "mkcert -install" (or your project's init.ps1), or set "devsync.localCaCertificate" to the root certificate (rootCA.pem) that signed it.`,
+        );
         err.code = 'LOCAL_CERT_UNTRUSTED';
         throw err;
       }

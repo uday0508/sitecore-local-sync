@@ -53,19 +53,30 @@ async function main() {
     return;
   }
   if (cmd === 'profiles') {
-    for (const p of listProfiles(project.root)) console.log(`${p.name}  (${p.source} -> ${p.target}, ${p.selections.length} selection(s))`);
+    for (const p of listProfiles(project.root))
+      console.log(`${p.name}  (${p.source} -> ${p.target}, ${p.selections.length} selection(s))`);
     return;
   }
   if (cmd === 'doctor') {
     const local = project.endpoints.find((e) => e.kind === 'local');
-    const r = await runHealthCheck({ project, target: a.target || (local && local.name), fetchLocal: localFetch, localClient: local ? createLocalClient(project, a.target || local.name, { fetchImpl: localFetch }) : null });
+    const r = await runHealthCheck({
+      project,
+      target: a.target || (local && local.name),
+      fetchLocal: localFetch,
+      localClient: local ? createLocalClient(project, a.target || local.name, { fetchImpl: localFetch }) : null,
+    });
     console.log(formatChecks(r));
     process.exitCode = r.healthy ? 0 : 1;
     return;
   }
   if (cmd === 'plan' || cmd === 'run') {
-    const saved = listProfiles(project.root).find((p) => p.name.toLowerCase() === String(a.profile || '').toLowerCase());
-    if (!saved) throw new Error(`Profile "${a.profile}" not found. Save one from the desktop app first, or run "devsync profiles".`);
+    const saved = listProfiles(project.root).find(
+      (p) => p.name.toLowerCase() === String(a.profile || '').toLowerCase(),
+    );
+    if (!saved)
+      throw new Error(
+        `Profile "${a.profile}" not found. Save one from the desktop app first, or run "devsync profiles".`,
+      );
     const profile = a.target ? { ...saved, target: String(a.target) } : saved;
     const copy = isCloudTarget(project, profile.target);
     const auth = process.env.DEVSYNC_CLIENT_ID
@@ -75,11 +86,23 @@ async function main() {
     const client = createSourceClient(project, profile.source, auth, { log });
     // Ctrl+C stops cleanly: API calls stop and the Sitecore CLI process tree is killed.
     const ac = new AbortController();
-    process.once('SIGINT', () => { console.error('\nCancelling…'); ac.abort(); });
-    const targetClient = copy ? createSourceClient(project, profile.target, { mode: 'cli' }) : createLocalClient(project, profile.target, { fetchImpl: localFetch });
-    const planned = await planSync(client, profile, { mode: a.delta ? 'delta' : 'full', projectRoot: project.root, log, localClient: targetClient, signal: ac.signal });
+    process.once('SIGINT', () => {
+      console.error('\nCancelling…');
+      ac.abort();
+    });
+    const targetClient = copy
+      ? createSourceClient(project, profile.target, { mode: 'cli' })
+      : createLocalClient(project, profile.target, { fetchImpl: localFetch });
+    const planned = await planSync(client, profile, {
+      mode: a.delta ? 'delta' : 'full',
+      projectRoot: project.root,
+      log,
+      localClient: targetClient,
+      signal: ac.signal,
+    });
     console.log(`\nPlan: ${planned.plan.includes.length} include(s)`);
-    for (const i of planned.plan.includes) console.log(`  [${i.kind.padEnd(9)}] ${i.scope.padEnd(18)} ${i.allowedPushOperations.padEnd(21)} ${i.path}`);
+    for (const i of planned.plan.includes)
+      console.log(`  [${i.kind.padEnd(9)}] ${i.scope.padEnd(18)} ${i.allowedPushOperations.padEnd(21)} ${i.path}`);
     if (cmd === 'plan') return;
     const onEvent = (e) => {
       if (e.type === 'log') console.log(e.level === 'cmd' ? `\n${e.message}` : `  ${e.message}`);
@@ -91,11 +114,22 @@ async function main() {
     }
     if (copy) {
       // Writing to a cloud environment needs the target named back, exactly.
-      if (a.confirm !== profile.target) throw new Error(`"${profile.target}" is a cloud environment. To copy into it, add --confirm ${profile.target}`);
+      if (a.confirm !== profile.target)
+        throw new Error(`"${profile.target}" is a cloud environment. To copy into it, add --confirm ${profile.target}`);
       const targetAuth = process.env.DEVSYNC_TARGET_CLIENT_ID
-        ? { mode: 'automation', clientId: process.env.DEVSYNC_TARGET_CLIENT_ID, clientSecret: process.env.DEVSYNC_TARGET_CLIENT_SECRET }
+        ? {
+            mode: 'automation',
+            clientId: process.env.DEVSYNC_TARGET_CLIENT_ID,
+            clientSecret: process.env.DEVSYNC_TARGET_CLIENT_SECRET,
+          }
         : { mode: 'cli' };
-      const r = await executeCopy(project, profile, planned, { client, sourceAuth: auth, targetAuth, signal: ac.signal, onEvent });
+      const r = await executeCopy(project, profile, planned, {
+        client,
+        sourceAuth: auth,
+        targetAuth,
+        signal: ac.signal,
+        onEvent,
+      });
       console.log(`\nDone: ${r.copied} item(s) copied to ${profile.target}.`);
       return;
     }
@@ -110,7 +144,12 @@ async function main() {
     console.log('\nDone.');
     return;
   }
-  console.log('Usage: devsync <endpoints|profiles|plan|run|doctor> [--profile <name>] [--target <endpoint>] [--confirm <target>] [--delta] [--dry-run] [--on-conflict replace|skip] [--project <dir>]');
+  console.log(
+    'Usage: devsync <endpoints|profiles|plan|run|doctor> [--profile <name>] [--target <endpoint>] [--confirm <target>] [--delta] [--dry-run] [--on-conflict replace|skip] [--project <dir>]',
+  );
 }
 
-main().catch((e) => { console.error(`Error: ${e.message}`); process.exit(1); });
+main().catch((e) => {
+  console.error(`Error: ${e.message}`);
+  process.exit(1);
+});

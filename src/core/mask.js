@@ -9,8 +9,8 @@ const PHONE = /(?<![\w{-])\+?\d[\d\s().-]{8,}\d(?![\w}-])/g;
 const DEFAULT_MASK_OPTIONS = {
   enabled: false,
   fieldNames: ['Email', 'Phone', 'Mobile', 'PhoneNumber', 'Address', 'FirstName', 'LastName'],
-  maskEmails: true,   // scrub email addresses in any text field
-  maskPhones: false,  // off by default, because it can hit numbers in content
+  maskEmails: true, // scrub email addresses in any text field
+  maskPhones: false, // off by default, because it can hit numbers in content
   replacement: '***',
 };
 
@@ -33,22 +33,36 @@ function maskYamlText(text, options = {}) {
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     const hint = /^\s*Hint:\s*(.+?)\s*$/.exec(line);
-    if (hint) { currentHint = hint[1].replace(/^["']|["']$/g, '').toLowerCase(); out.push(line); continue; }
+    if (hint) {
+      currentHint = hint[1].replace(/^["']|["']$/g, '').toLowerCase();
+      out.push(line);
+      continue;
+    }
     if (/^\s*-\s*ID:/.test(line)) currentHint = null;
 
     const val = /^(\s*)Value:\s?(.*)$/.exec(line);
-    if (!val) { out.push(line); continue; }
+    if (!val) {
+      out.push(line);
+      continue;
+    }
 
     const indent = val[1];
     const isBlock = /^[|>][+-]?\s*$/.test(val[2]);
     // Gather block lines (indented deeper than "Value:").
-    let block = [];
+    const block = [];
     if (isBlock) {
-      while (i + 1 < lines.length && (lines[i + 1].startsWith(indent + ' ') || lines[i + 1].trim() === '') && !/^\s*-\s*ID:/.test(lines[i + 1])) {
+      while (
+        i + 1 < lines.length &&
+        (lines[i + 1].startsWith(indent + ' ') || lines[i + 1].trim() === '') &&
+        !/^\s*-\s*ID:/.test(lines[i + 1])
+      ) {
         block.push(lines[++i]);
       }
       // Hand back trailing blank lines that belong to the next node.
-      while (block.length && block[block.length - 1].trim() === '') { block.pop(); i--; }
+      while (block.length && block[block.length - 1].trim() === '') {
+        block.pop();
+        i--;
+      }
     }
 
     if (currentHint && names.has(currentHint)) {
@@ -73,7 +87,8 @@ function maskYamlText(text, options = {}) {
 
 /** Mask every .yml file under dir. Returns { files, changes }. */
 function maskDirectory(dir, options = {}) {
-  let files = 0, changes = 0;
+  let files = 0,
+    changes = 0;
   const walk = (d) => {
     if (!fs.existsSync(d)) return;
     for (const e of fs.readdirSync(d, { withFileTypes: true })) {
@@ -82,7 +97,11 @@ function maskDirectory(dir, options = {}) {
       else if (e.name.endsWith('.yml')) {
         const src = fs.readFileSync(p, 'utf8');
         const r = maskYamlText(src, options);
-        if (r.changes) { fs.writeFileSync(p, r.text); files++; changes += r.changes; }
+        if (r.changes) {
+          fs.writeFileSync(p, r.text);
+          files++;
+          changes += r.changes;
+        }
       }
     }
   };

@@ -11,21 +11,33 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 app.whenReady().then(async () => {
   fs.mkdirSync(out, { recursive: true });
-  const win = new BrowserWindow({ width: 1920, height: 1000, show: false, webPreferences: { contextIsolation: true, sandbox: true } });
+  const win = new BrowserWindow({
+    width: 1920,
+    height: 1000,
+    show: false,
+    webPreferences: { contextIsolation: true, sandbox: true },
+  });
   const errors = [];
-  win.webContents.on('console-message', (_e, level, msg) => { if (level >= 2) errors.push(msg); });
+  win.webContents.on('console-message', (_e, level, msg) => {
+    if (level >= 2) errors.push(msg);
+  });
   await win.loadFile(path.join(__dirname, '..', 'src', 'renderer', 'index.html'));
   const js = (code) => win.webContents.executeJavaScript(code);
   // A hidden window paints lazily: invalidate, let a frame land, then capture.
   const shot = async (name) => {
-    win.webContents.invalidate(); await wait(400); await win.webContents.capturePage();
-    win.webContents.invalidate(); await wait(300);
+    win.webContents.invalidate();
+    await wait(400);
+    await win.webContents.capturePage();
+    win.webContents.invalidate();
+    await wait(300);
     fs.writeFileSync(path.join(out, name), (await win.webContents.capturePage()).toPNG());
   };
   const checks = {};
 
   await wait(1800); // auto-open last project + auto-connect
-  checks.autoConnected = await js(`document.getElementById('connDot').className.includes('ok') && !document.getElementById('connDialog').open`);
+  checks.autoConnected = await js(
+    `document.getElementById('connDot').className.includes('ok') && !document.getElementById('connDialog').open`,
+  );
   checks.project = await js(`document.getElementById('projectName').textContent`);
 
   await js(`[...document.querySelectorAll('.chip')].find(c => c.textContent === 'Acme Global').click()`);
@@ -55,14 +67,18 @@ app.whenReady().then(async () => {
   // Save as profile via the dialog, then use "only changes".
   await js(`document.getElementById('saveProfile').click()`);
   await wait(200);
-  await js(`document.getElementById('profileNameInput').value = 'Homepage'; document.getElementById('nameSave').click()`);
+  await js(
+    `document.getElementById('profileNameInput').value = 'Homepage'; document.getElementById('nameSave').click()`,
+  );
   await wait(400);
   await js(`document.getElementById('syncBtn').click()`);
   await wait(5000);
   await js(`document.getElementById('optDelta').click()`);
   await js(`document.getElementById('previewBtn').click()`);
   await wait(1200);
-  checks.delta = await js(`({ profile: document.getElementById('profileSelect').value, deltaEnabled: !document.getElementById('optDelta').disabled, note: document.querySelector('#summary .big-note')?.textContent })`);
+  checks.delta = await js(
+    `({ profile: document.getElementById('profileSelect').value, deltaEnabled: !document.getElementById('optDelta').disabled, note: document.querySelector('#summary .big-note')?.textContent })`,
+  );
   await shot('3-delta.png');
 
   // Lock + cancel: while a sync runs nothing can change, and Cancel always resets the button.
@@ -109,9 +125,18 @@ app.whenReady().then(async () => {
   await wait(500);
   await shot('5-narrow.png');
   console.log(JSON.stringify({ checks, errors }, null, 2));
-  const l = checks.locked; const c = checks.cancelled;
-  const lockOk = l.bodyLocked && l.treeInert && l.profileDisabled && l.projectDisabled && l.connDisabled && l.cancelVisible && l.selectionUnchanged;
-  const cancelOk = c.note === 'Cancelled' && c.syncText === 'Sync to local' && c.syncEnabled && c.cancelHidden && c.unlocked;
+  const l = checks.locked;
+  const c = checks.cancelled;
+  const lockOk =
+    l.bodyLocked &&
+    l.treeInert &&
+    l.profileDisabled &&
+    l.projectDisabled &&
+    l.connDisabled &&
+    l.cancelVisible &&
+    l.selectionUnchanged;
+  const cancelOk =
+    c.note === 'Cancelled' && c.syncText === 'Sync to local' && c.syncEnabled && c.cancelHidden && c.unlocked;
   if (!lockOk || !cancelOk) console.log('LOCK/CANCEL CHECK FAILED');
   app.exit(errors.length || !lockOk || !cancelOk ? 1 : 0);
 });

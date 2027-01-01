@@ -1,0 +1,10 @@
+node_modules/
+dist/
+build/
+docs/
+extension/dist/
+extension/build/
+extension/node_modules/
+*.vsix
+package-lock.json
+*.md

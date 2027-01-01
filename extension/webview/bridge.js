@@ -17,18 +17,25 @@
     if (!m || typeof m !== 'object') return;
     if (m.kind === 'reply') {
       const done = pending.get(m.id);
-      if (done) { pending.delete(m.id); done(m.result); }
+      if (done) {
+        pending.delete(m.id);
+        done(m.result);
+      }
     } else if (m.kind === 'push' && listeners[m.channel]) {
-      if (m.channel === 'ui:command' && !listeners['ui:command'].length) { queued.push(m.payload); return; }
+      if (m.channel === 'ui:command' && !listeners['ui:command'].length) {
+        queued.push(m.payload);
+        return;
+      }
       for (const fn of listeners[m.channel]) fn(m.payload);
     }
   });
 
-  const call = (channel) => (arg) => new Promise((resolve) => {
-    const id = ++seq;
-    pending.set(id, resolve);
-    vscode.postMessage({ kind: 'request', id, channel, arg: arg === undefined ? null : arg });
-  });
+  const call = (channel) => (arg) =>
+    new Promise((resolve) => {
+      const id = ++seq;
+      pending.set(id, resolve);
+      vscode.postMessage({ kind: 'request', id, channel, arg: arg === undefined ? null : arg });
+    });
   const on = (channel) => (fn) => {
     listeners[channel].push(fn);
     if (channel === 'ui:command') while (queued.length) fn(queued.shift());

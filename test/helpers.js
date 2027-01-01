@@ -9,8 +9,18 @@ const { normId } = require('../src/core/util');
 function fakeClient(items) {
   const byId = new Map(items.map((i) => [normId(i.id), i]));
   const byPath = new Map(items.map((i) => [i.path.toLowerCase(), i]));
-  const childrenOf = (p) => items.filter((i) => i.path.toLowerCase().startsWith(p.toLowerCase() + '/') && i.path.slice(p.length + 1).split('/').length === 1);
-  const shape = (i) => ({ id: normId(i.id), name: i.path.split('/').pop(), path: i.path, updated: i.updated, hasChildren: childrenOf(i.path).length > 0 });
+  const childrenOf = (p) =>
+    items.filter(
+      (i) =>
+        i.path.toLowerCase().startsWith(p.toLowerCase() + '/') && i.path.slice(p.length + 1).split('/').length === 1,
+    );
+  const shape = (i) => ({
+    id: normId(i.id),
+    name: i.path.split('/').pop(),
+    path: i.path,
+    updated: i.updated,
+    hasChildren: childrenOf(i.path).length > 0,
+  });
   const calls = { fields: 0, resolve: 0, search: 0 };
   return {
     calls,
@@ -24,7 +34,12 @@ function fakeClient(items) {
       if (!it) return null;
       const v = it.langs && Object.entries(it.langs).find(([l]) => l.toLowerCase() === String(lang).toLowerCase());
       const fields = { ...(it.fields || {}), ...((v && v[1].fields) || {}) };
-      return { id: normId(it.id), path: it.path, templateId: normId(it.template || ''), fields: Object.entries(fields).map(([name, value]) => ({ name, value })) };
+      return {
+        id: normId(it.id),
+        path: it.path,
+        templateId: normId(it.template || ''),
+        fields: Object.entries(fields).map(([name, value]) => ({ name, value })),
+      };
     },
     async listLanguages() {
       const set = new Set(['en']);
@@ -33,25 +48,35 @@ function fakeClient(items) {
     },
     async resolvePaths(paths) {
       const m = new Map();
-      for (const p of paths) { const it = byPath.get(p.toLowerCase()); m.set(p, it ? { id: normId(it.id), path: it.path, templateId: normId(it.template || '') } : null); }
+      for (const p of paths) {
+        const it = byPath.get(p.toLowerCase());
+        m.set(p, it ? { id: normId(it.id), path: it.path, templateId: normId(it.template || '') } : null);
+      }
       return m;
     },
     async resolveIds(ids) {
       calls.resolve++;
       const m = new Map();
-      for (const id of ids) { const it = byId.get(normId(id)); m.set(normId(id), it ? { id: normId(it.id), name: it.path.split('/').pop(), path: it.path } : null); }
+      for (const id of ids) {
+        const it = byId.get(normId(id));
+        m.set(normId(id), it ? { id: normId(it.id), name: it.path.split('/').pop(), path: it.path } : null);
+      }
       return m;
     },
     async searchUpdatedUnder(rootId, onPage, opts = {}) {
       calls.search++;
       if (opts.language && items.failLanguageFilter) throw new Error('Unknown field _language');
       const root = byId.get(normId(rootId));
-      const under = items.filter((i) => i.path.toLowerCase().startsWith(root.path.toLowerCase() + '/') || i === root)
+      const under = items
+        .filter((i) => i.path.toLowerCase().startsWith(root.path.toLowerCase() + '/') || i === root)
         .map((i) => {
           if (!opts.language) return { id: normId(i.id), path: i.path, updated: i.updated };
-          const v = i.langs && Object.entries(i.langs).find(([l]) => l.toLowerCase() === String(opts.language).toLowerCase());
+          const v =
+            i.langs && Object.entries(i.langs).find(([l]) => l.toLowerCase() === String(opts.language).toLowerCase());
           if (v) return { id: normId(i.id), path: i.path, updated: v[1].updated || i.updated };
-          return String(opts.language).toLowerCase() === 'en' ? { id: normId(i.id), path: i.path, updated: i.updated } : null;
+          return String(opts.language).toLowerCase() === 'en'
+            ? { id: normId(i.id), path: i.path, updated: i.updated }
+            : null;
         })
         .filter(Boolean)
         .sort((a, b) => String(b.updated).localeCompare(String(a.updated)));
@@ -76,34 +101,77 @@ function sampleTree() {
     { id: G(2), path: '/sitecore/content/Tenant/Site', updated: '20250101T000000Z', template: G(104) },
     { id: G(7), path: '/sitecore/content/Tenant/Site/Data', updated: '20250101T000000Z', template: G(103) },
     { id: G(8), path: '/sitecore/content/Tenant/Site/Data/Promos', updated: '20250101T000000Z', template: G(103) },
-    { id: G(3), path: '/sitecore/content/Tenant/Site/Home', updated: '20251110T100000Z', template: G(100),
-      fields: { __Renderings: `<r><d><r uid="{AAAAAAAA-0000-0000-0000-000000000000}" s:ds="{${G(20)}}" s:id="{${G(90)}}" /><r s:ds="local:/Data/Text 1" /></d></r>`, Title: 'Home' } },
+    {
+      id: G(3),
+      path: '/sitecore/content/Tenant/Site/Home',
+      updated: '20251110T100000Z',
+      template: G(100),
+      fields: {
+        __Renderings: `<r><d><r uid="{AAAAAAAA-0000-0000-0000-000000000000}" s:ds="{${G(20)}}" s:id="{${G(90)}}" /><r s:ds="local:/Data/Text 1" /></d></r>`,
+        Title: 'Home',
+      },
+    },
     { id: G(4), path: '/sitecore/content/Tenant/Site/Home/Data', updated: '20250101T000000Z' },
-    { id: G(5), path: '/sitecore/content/Tenant/Site/Home/Data/Text 1', updated: '20251112T090000Z', fields: { Text: 'hello' } },
-    { id: G(6), path: '/sitecore/content/Tenant/Site/Home/About', updated: '20250105T000000Z', fields: { Title: 'About' } },
-    { id: G(20), path: '/sitecore/content/Tenant/Site/Data/Promos/Promo A', updated: '20250101T000000Z', template: G(102),
-      fields: { Image: `<image mediaid="{${G(30)}}" />`, Link: `<link linktype="internal" id="{${G(6)}}" />` } },
+    {
+      id: G(5),
+      path: '/sitecore/content/Tenant/Site/Home/Data/Text 1',
+      updated: '20251112T090000Z',
+      fields: { Text: 'hello' },
+    },
+    {
+      id: G(6),
+      path: '/sitecore/content/Tenant/Site/Home/About',
+      updated: '20250105T000000Z',
+      fields: { Title: 'About' },
+    },
+    {
+      id: G(20),
+      path: '/sitecore/content/Tenant/Site/Data/Promos/Promo A',
+      updated: '20250101T000000Z',
+      template: G(102),
+      fields: { Image: `<image mediaid="{${G(30)}}" />`, Link: `<link linktype="internal" id="{${G(6)}}" />` },
+    },
     { id: G(30), path: '/sitecore/media library/Project/Site/hero', updated: '20250101T000000Z' },
-    { id: G(90), path: '/sitecore/layout/Renderings/Project/Site/Promo', updated: '20250101T000000Z', fields: { 'Datasource Template': `/sitecore/templates/Project/Site/Promo`, 'Parameters Template': `{${G(102)}}` } },
+    {
+      id: G(90),
+      path: '/sitecore/layout/Renderings/Project/Site/Promo',
+      updated: '20250101T000000Z',
+      fields: { 'Datasource Template': `/sitecore/templates/Project/Site/Promo`, 'Parameters Template': `{${G(102)}}` },
+    },
   ];
 }
 
 /** A temp project folder with sitecore.json and user.json. */
 function tempProject({ localHost = 'https://xmcloudcm.localhost' } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'devsync-'));
-  fs.writeFileSync(path.join(dir, 'sitecore.json'), JSON.stringify({
-    modules: ['authoring/items/*.module.json'],
-    plugins: ['Sitecore.DevEx.Extensibility.Serialization@6.0.18', 'Sitecore.DevEx.Extensibility.XMCloud@1.1.6'],
-    serialization: { defaultMaxRelativeItemPathLength: 100, defaultModuleRelativeSerializationPath: 'serialization' },
-  }));
+  fs.writeFileSync(
+    path.join(dir, 'sitecore.json'),
+    JSON.stringify({
+      modules: ['authoring/items/*.module.json'],
+      plugins: ['Sitecore.DevEx.Extensibility.Serialization@6.0.18', 'Sitecore.DevEx.Extensibility.XMCloud@1.1.6'],
+      serialization: { defaultMaxRelativeItemPathLength: 100, defaultModuleRelativeSerializationPath: 'serialization' },
+    }),
+  );
   fs.mkdirSync(path.join(dir, '.sitecore'));
-  fs.writeFileSync(path.join(dir, '.sitecore', 'user.json'), JSON.stringify({
-    endpoints: {
-      xmCloud: { authority: 'https://auth.sitecorecloud.io', clientId: 'cli', accessToken: 'old-token', refreshToken: 'r1' },
-      prod: { ref: 'XMCloud', host: 'https://xmc-acme-prod.sitecorecloud.io' },
-      local: { ref: 'xmcloudlocal', allowWrite: true, host: localHost },
-    },
-  }, null, 2));
+  fs.writeFileSync(
+    path.join(dir, '.sitecore', 'user.json'),
+    JSON.stringify(
+      {
+        endpoints: {
+          xmCloud: {
+            authority: 'https://auth.sitecorecloud.io',
+            clientId: 'cli',
+            accessToken: 'old-token',
+            refreshToken: 'r1',
+          },
+          prod: { ref: 'XMCloud', host: 'https://xmc-acme-prod.sitecorecloud.io' },
+          local: { ref: 'xmcloudlocal', allowWrite: true, host: localHost },
+        },
+      },
+      null,
+      2,
+    ),
+  );
   return dir;
 }
 
@@ -111,7 +179,9 @@ function tempProject({ localHost = 'https://xmcloudcm.localhost' } = {}) {
 function fakeDotnet() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fakedotnet-'));
   const script = path.join(dir, 'dotnet');
-  fs.writeFileSync(script, `#!/usr/bin/env node
+  fs.writeFileSync(
+    script,
+    `#!/usr/bin/env node
 const fs = require('fs'), path = require('path');
 const [, , tool, ser, op, flag, env] = process.argv;
 fs.appendFileSync(path.join(process.cwd(), 'calls.log'), [tool, ser, op, flag, env].join(' ') + '\\n');
@@ -131,7 +201,8 @@ if (op === 'pull') {
 }
 if (op === 'push') console.log('[master] Pushed to ' + env);
 if (process.env.FAKE_FAIL === op) { console.error('boom'); process.exit(3); }
-`);
+`,
+  );
   fs.chmodSync(script, 0o755);
   return script;
 }
@@ -149,7 +220,9 @@ function fakeDotnetTree(tree, { localTemplates = [] } = {}) {
   const treeFile = path.join(dir, 'tree.json');
   fs.writeFileSync(treeFile, JSON.stringify(tree));
   const script = path.join(dir, 'dotnet');
-  fs.writeFileSync(script, `#!/usr/bin/env node
+  fs.writeFileSync(
+    script,
+    `#!/usr/bin/env node
 const fs = require('fs'), path = require('path');
 const [, , tool, ser, op, flag, env] = process.argv;
 fs.appendFileSync(path.join(process.cwd(), 'calls.log'), [tool, ser, op, flag, env].join(' ') + '\\n');
@@ -185,7 +258,8 @@ if (op === 'push') {
   }
   console.log('[master] Pushed ' + items.length + ' items to ' + env);
 }
-`);
+`,
+  );
   fs.chmodSync(script, 0o755);
   return script;
 }
@@ -200,7 +274,10 @@ function scsSim({ cloud, local = [], localDown = false, ...extra }) {
   fs.writeFileSync(localDbFile, JSON.stringify(local, null, 2));
   fs.writeFileSync(cfgFile, JSON.stringify({ cloud, localDbFile, cloudEnvs: ['prod'], localDown, ...extra }));
   const dotnet = path.join(dir, 'dotnet');
-  fs.writeFileSync(dotnet, `#!/bin/sh\nFAKE_SCS_CONFIG='${cfgFile}' exec node '${path.join(__dirname, 'fake-scs.js')}' "$@"\n`);
+  fs.writeFileSync(
+    dotnet,
+    `#!/bin/sh\nFAKE_SCS_CONFIG='${cfgFile}' exec node '${path.join(__dirname, 'fake-scs.js')}' "$@"\n`,
+  );
   fs.chmodSync(dotnet, 0o755);
   const readDb = () => JSON.parse(fs.readFileSync(localDbFile, 'utf8'));
   const norm = (x) => String(x).replace(/[{}-]/g, '').toLowerCase();
@@ -210,14 +287,22 @@ function scsSim({ cloud, local = [], localDown = false, ...extra }) {
     calls: [],
     async resolvePaths(paths) {
       if (localDown) throw new Error("Can't reach xmcloudcm.localhost");
-      const db = readDb(); const m = new Map();
-      for (const p of paths) { const it = db.find((i) => i.path.toLowerCase() === p.toLowerCase()); m.set(p, it ? { id: norm(it.id), path: it.path } : null); }
+      const db = readDb();
+      const m = new Map();
+      for (const p of paths) {
+        const it = db.find((i) => i.path.toLowerCase() === p.toLowerCase());
+        m.set(p, it ? { id: norm(it.id), path: it.path } : null);
+      }
       return m;
     },
     async resolveIds(ids) {
       if (localDown) throw new Error("Can't reach xmcloudcm.localhost");
-      const db = readDb(); const m = new Map();
-      for (const id of ids) { const it = db.find((i) => norm(i.id) === norm(id)); m.set(norm(id), it ? { id: norm(it.id), path: it.path } : null); }
+      const db = readDb();
+      const m = new Map();
+      for (const id of ids) {
+        const it = db.find((i) => norm(i.id) === norm(id));
+        m.set(norm(id), it ? { id: norm(it.id), path: it.path } : null);
+      }
       return m;
     },
     async deleteItem(id) {
@@ -225,7 +310,14 @@ function scsSim({ cloud, local = [], localDown = false, ...extra }) {
       let db = readDb();
       const doomed = new Set([norm(id)]);
       let grew = true;
-      while (grew) { grew = false; for (const it of db) if (it.parent && doomed.has(norm(it.parent)) && !doomed.has(norm(it.id))) { doomed.add(norm(it.id)); grew = true; } }
+      while (grew) {
+        grew = false;
+        for (const it of db)
+          if (it.parent && doomed.has(norm(it.parent)) && !doomed.has(norm(it.id))) {
+            doomed.add(norm(it.id));
+            grew = true;
+          }
+      }
       const before = db.length;
       db = db.filter((it) => !doomed.has(norm(it.id)));
       if (db.length === before) throw new Error(`item ${id} not found`);
@@ -236,7 +328,8 @@ function scsSim({ cloud, local = [], localDown = false, ...extra }) {
   return {
     dotnet,
     api,
-    setCloud: (items) => fs.writeFileSync(cfgFile, JSON.stringify({ cloud: items, localDbFile, cloudEnvs: ['prod'], localDown })),
+    setCloud: (items) =>
+      fs.writeFileSync(cfgFile, JSON.stringify({ cloud: items, localDbFile, cloudEnvs: ['prod'], localDown })),
     local: () => JSON.parse(fs.readFileSync(localDbFile, 'utf8')),
     at: (p) => JSON.parse(fs.readFileSync(localDbFile, 'utf8')).find((i) => i.path.toLowerCase() === p.toLowerCase()),
   };
@@ -246,15 +339,30 @@ module.exports.scsSim = scsSim;
 /** Add the folder items a real tree has between /sitecore/<root> and each item. */
 function withFolders(items, folderTemplate = G(198)) {
   const TEMPLATE_TPL = G(196); // /sitecore/templates/System/Templates/Template
-  const out = items.map((i) => (i.template ? i : /^\/sitecore\/templates\//i.test(i.path) ? { ...i, template: TEMPLATE_TPL } : { ...i, template: folderTemplate }));
-  if (!out.some((i) => i.id === TEMPLATE_TPL)) out.push({ id: TEMPLATE_TPL, path: '/sitecore/templates/System/Templates/Template', template: TEMPLATE_TPL });
+  const out = items.map((i) =>
+    i.template
+      ? i
+      : /^\/sitecore\/templates\//i.test(i.path)
+        ? { ...i, template: TEMPLATE_TPL }
+        : { ...i, template: folderTemplate },
+  );
+  if (!out.some((i) => i.id === TEMPLATE_TPL))
+    out.push({ id: TEMPLATE_TPL, path: '/sitecore/templates/System/Templates/Template', template: TEMPLATE_TPL });
   const have = new Set(out.map((i) => i.path.toLowerCase()));
   let n = 0;
   for (const it of items) {
     const parts = it.path.split('/');
     for (let i = 4; i < parts.length; i++) {
       const p = parts.slice(0, i).join('/');
-      if (!have.has(p.toLowerCase())) { have.add(p.toLowerCase()); out.push({ id: `${String(++n).padStart(8, '0')}-f0f0-f0f0-f0f0-f0f0f0f0f0f0`, path: p, template: folderTemplate, updated: '20240101T000000Z' }); }
+      if (!have.has(p.toLowerCase())) {
+        have.add(p.toLowerCase());
+        out.push({
+          id: `${String(++n).padStart(8, '0')}-f0f0-f0f0-f0f0-f0f0f0f0f0f0`,
+          path: p,
+          template: folderTemplate,
+          updated: '20240101T000000Z',
+        });
+      }
     }
   }
   return out;

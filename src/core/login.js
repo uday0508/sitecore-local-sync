@@ -1,12 +1,11 @@
 'use strict';
 
 /*
- * Sitecore CLI login, run by DevSync itself (no terminal to find or type into):
- *  - always in the project folder, so the fresh tokens land in THIS project's .sitecore/user.json
- *    (a reused terminal sitting in another project's folder logged that project in instead);
- *  - the device code and sign-in URL the CLI prints are passed to the UI as they appear;
- *  - DevSync knows when the login finished, so it reconnects straight away (no file watching).
- * switchOrg logs out first, so the browser asks for the organization again.
+ * Sitecore CLI login run as a child process:
+ *  - cwd is the project root, so the tokens are written to that project's .sitecore/user.json;
+ *  - the device code and sign-in URL are parsed from the output and reported as they appear;
+ *  - completion is known from the exit code, so the caller can reconnect immediately.
+ * switchOrg runs `logout` first so the browser asks for the organization again.
  */
 const { runCliOnce } = require('./workspace');
 const { cloudArgs, formFor } = require('./cliForm');
@@ -22,15 +21,23 @@ function parseLoginLine(line, seen = {}) {
   const code = CODE_RE.exec(line);
   if (code) out.code = code[1].toUpperCase();
   const url = URL_RE.exec(line);
-  if (url && /sitecore/i.test(url[1]) && (!out.url || /activate|device|user_code/i.test(url[1]))) out.url = url[1].replace(/[).,]+$/, '');
+  if (url && /sitecore/i.test(url[1]) && (!out.url || /activate|device|user_code/i.test(url[1])))
+    out.url = url[1].replace(/[).,]+$/, '');
   return out;
 }
 
-async function runLogin(root, { switchOrg = false, dotnet, onLine = () => {}, onPrompt = () => {}, signal, run = runCliOnce } = {}) {
+async function runLogin(
+  root,
+  { switchOrg = false, dotnet, onLine = () => {}, onPrompt = () => {}, signal, run = runCliOnce } = {},
+) {
   const form = formFor(root);
   const opts = { cwd: root, dotnet, signal, idleMs: LOGIN_WAIT_MS, maxIdleMs: LOGIN_WAIT_MS };
   if (switchOrg) {
-    try { await run(cloudArgs(form, ['logout']), { ...opts, onLine }); } catch (e) { if (isCancelled(e)) throw e; /* not logged in: fine */ }
+    try {
+      await run(cloudArgs(form, ['logout']), { ...opts, onLine });
+    } catch (e) {
+      if (isCancelled(e)) throw e; /* not logged in: fine */
+    }
   }
   let seen = {};
   let last = '';
@@ -41,7 +48,10 @@ async function runLogin(root, { switchOrg = false, dotnet, onLine = () => {}, on
         onLine(line, kind);
         if (kind !== 'cmd' && line.trim()) last = line.trim();
         const next = parseLoginLine(line, seen);
-        if (next.code !== seen.code || next.url !== seen.url) { seen = next; onPrompt({ ...seen }); }
+        if (next.code !== seen.code || next.url !== seen.url) {
+          seen = next;
+          onPrompt({ ...seen });
+        }
       },
     });
   } catch (e) {

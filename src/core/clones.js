@@ -19,7 +19,11 @@ const SOURCE = normId('1b86697d-60ca-4d80-83fb-7555a2e6ce1c'); // __Source (site
 const GUID = /\{?([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\}?/g;
 const NULL_ID = normId('00000000-0000-0000-0000-000000000000');
 
-const isSameOrUnder = (p, root) => { const a = normPath(p); const b = normPath(root); return a === b || a.startsWith(b + '/'); };
+const isSameOrUnder = (p, root) => {
+  const a = normPath(p);
+  const b = normPath(root);
+  return a === b || a.startsWith(b + '/');
+};
 const isLinkField = (fid, hint) => fid === SOURCE_ITEM || fid === SOURCE || /^__source( item)?$/i.test(hint || '');
 
 /** Clones SCS refused to save, from "[A] <path> (<id>): … clone source has incorrect value" lines. */
@@ -43,7 +47,10 @@ function readWorkspaceItems(itemsDir) {
     if (!fs.existsSync(d)) return;
     for (const e of fs.readdirSync(d, { withFileTypes: true })) {
       const p = path.join(d, e.name);
-      if (e.isDirectory()) { walk(p); continue; }
+      if (e.isDirectory()) {
+        walk(p);
+        continue;
+      }
       if (!e.name.endsWith('.yml')) continue;
       const text = fs.readFileSync(p, 'utf8');
       const id = /^ID:\s*"?([0-9a-fA-F-]{36})"?/m.exec(text);
@@ -78,7 +85,10 @@ function cloneSources(text) {
   for (const b of fieldBlocks(text.split(/\r?\n/))) {
     if (!isLinkField(b.fid, b.hint)) continue;
     const value = b.body.filter((l) => !/^\s*(-\s*ID|Hint):/.test(l)).join('\n');
-    for (const m of value.matchAll(GUID)) { const g = normId(m[1]); if (g !== NULL_ID) found.add(g); }
+    for (const m of value.matchAll(GUID)) {
+      const g = normId(m[1]);
+      if (g !== NULL_ID) found.add(g);
+    }
   }
   return [...found];
 }
@@ -95,7 +105,10 @@ function stripCloneLink(text) {
     const m = /^(\s*)(SharedFields|Fields):\s*$/.exec(l);
     if (!m) return true;
     const next = lines.slice(i + 1).find((x) => x.trim() !== '');
-    return next !== undefined && (next.search(/\S/) > m[1].length || (next.search(/\S/) === m[1].length && /^\s*-\s/.test(next)));
+    return (
+      next !== undefined &&
+      (next.search(/\S/) > m[1].length || (next.search(/\S/) === m[1].length && /^\s*-\s/.test(next)))
+    );
   });
   return lines.join(nl);
 }
@@ -120,7 +133,10 @@ function skipItems(ws, roots, ignorePathInModule) {
   const modulePath = path.join(ws.dir, 'DevSync.module.json');
   let removed = 0;
   for (const it of readWorkspaceItems(ws.itemsDir)) {
-    if (roots.some((r) => isSameOrUnder(it.path, r))) { fs.rmSync(it.file, { force: true }); removed++; }
+    if (roots.some((r) => isSameOrUnder(it.path, r))) {
+      fs.rmSync(it.file, { force: true });
+      removed++;
+    }
   }
   const mod = JSON.parse(fs.readFileSync(modulePath, 'utf8'));
   mod.items.includes = mod.items.includes.filter((inc) => {
@@ -130,13 +146,14 @@ function skipItems(ws, roots, ignorePathInModule) {
   });
   fs.writeFileSync(modulePath, JSON.stringify(mod, null, 2));
   for (const r of roots) ignorePathInModule(modulePath, r);
-  for (const inc of JSON.parse(fs.readFileSync(modulePath, 'utf8')).items.includes) pruneEmptyDirs(path.join(ws.itemsDir, inc.name));
+  for (const inc of JSON.parse(fs.readFileSync(modulePath, 'utf8')).items.includes)
+    pruneEmptyDirs(path.join(ws.itemsDir, inc.name));
   return removed;
 }
 
 /**
  * Item files SCS validation complained about. SCS prints them as absolute paths, or relative to the
- * include folder as "~\Civic-TypeR\form\Torque.yml"; both are matched against the workspace files.
+ * include folder as "~\Roadster-GT\form\Torque.yml"; both are matched against the workspace files.
  */
 function invalidFilesFromOutput(lines, itemsDir) {
   const out = new Set();
@@ -158,4 +175,13 @@ function invalidFilesFromOutput(lines, itemsDir) {
   return [...out];
 }
 
-module.exports = { badClonesFromOutput, readWorkspaceItems, cloneSources, stripCloneLink, skipItems, pruneEmptyDirs, invalidFilesFromOutput, isSameOrUnder };
+module.exports = {
+  badClonesFromOutput,
+  readWorkspaceItems,
+  cloneSources,
+  stripCloneLink,
+  skipItems,
+  pruneEmptyDirs,
+  invalidFilesFromOutput,
+  isSameOrUnder,
+};

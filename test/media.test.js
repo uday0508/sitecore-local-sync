@@ -13,11 +13,26 @@ const { saveProfile } = require('../src/core/profiles');
 const { planSync, executeSync } = require('../src/core/sync');
 const { fakeClient, sampleTree, tempProject, scsSim, withFolders, G } = require('./helpers');
 
-const SYSTEM = [{ id: G(199), path: '/sitecore/templates/System/Templates/Standard template' }, { id: G(198), path: '/sitecore/templates/System/Templates/Folder' }, { id: G(196), path: '/sitecore/templates/System/Templates/Template' }];
-const cloud = () => withFolders([...sampleTree(), { id: G(198), path: '/sitecore/templates/System/Templates/Folder' }]).filter((v, i, a) => a.findIndex((x) => x.id === v.id) === i);
-const local = () => [...SYSTEM, { id: G(104), path: '/sitecore/templates/Foundation/Tenant' }, { id: G(1), path: '/sitecore/content/Tenant', template: G(104) }, { id: G(2), path: '/sitecore/content/Tenant/Site', template: G(104) }];
+const SYSTEM = [
+  { id: G(199), path: '/sitecore/templates/System/Templates/Standard template' },
+  { id: G(198), path: '/sitecore/templates/System/Templates/Folder' },
+  { id: G(196), path: '/sitecore/templates/System/Templates/Template' },
+];
+const cloud = () =>
+  withFolders([...sampleTree(), { id: G(198), path: '/sitecore/templates/System/Templates/Folder' }]).filter(
+    (v, i, a) => a.findIndex((x) => x.id === v.id) === i,
+  );
+const local = () => [
+  ...SYSTEM,
+  { id: G(104), path: '/sitecore/templates/Foundation/Tenant' },
+  { id: G(1), path: '/sitecore/content/Tenant', template: G(104) },
+  { id: G(2), path: '/sitecore/content/Tenant/Site', template: G(104) },
+];
 
-async function run(dependencies, selections = [{ id: G(3), path: '/sitecore/content/Tenant/Site/Home', scope: 'ItemAndDescendants' }]) {
+async function run(
+  dependencies,
+  selections = [{ id: G(3), path: '/sitecore/content/Tenant/Site/Home', scope: 'ItemAndDescendants' }],
+) {
   const dir = tempProject();
   const items = cloud();
   const sim = scsSim({ cloud: items, local: local() });
@@ -51,6 +66,8 @@ test('media off: not planned, not pulled, and reported', async () => {
 });
 
 test('media off still syncs media you select yourself', async () => {
-  const { sim } = await run({ media: false }, [{ id: G(30), path: '/sitecore/media library/Project/Site/hero', scope: 'SingleItem' }]);
+  const { sim } = await run({ media: false }, [
+    { id: G(30), path: '/sitecore/media library/Project/Site/hero', scope: 'SingleItem' },
+  ]);
   assert.ok(sim.at('/sitecore/media library/Project/Site/hero'));
 });

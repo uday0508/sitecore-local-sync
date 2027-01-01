@@ -18,7 +18,11 @@ function file(projectRoot, profileName) {
 }
 
 function loadManifest(projectRoot, profileName) {
-  try { return JSON.parse(fs.readFileSync(file(projectRoot, profileName), 'utf8')); } catch { return null; }
+  try {
+    return JSON.parse(fs.readFileSync(file(projectRoot, profileName), 'utf8'));
+  } catch {
+    return null;
+  }
 }
 
 function saveManifest(projectRoot, profileName, manifest) {
@@ -32,14 +36,17 @@ const inSelections = (p, selections) => selections.some((s) => coveredBySelectio
 /** Manifest entries (id -> path) for the items pulled within the selected trees. */
 function itemsFromPulled(itemsDir, selections) {
   const items = {};
-  for (const rec of readTree(itemsDir).byPath.values()) if (inSelections(rec.path, selections)) items[rec.id] = rec.path;
+  for (const rec of readTree(itemsDir).byPath.values())
+    if (inSelections(rec.path, selections)) items[rec.id] = rec.path;
   return items;
 }
 
 /** Manifest entries still inside the current selections (selections can change between syncs). */
 function relevant(manifest, selections) {
   if (!manifest || !manifest.items) return [];
-  return Object.entries(manifest.items).filter(([, p]) => inSelections(p, selections)).map(([id, p]) => ({ id: normId(id), path: p }));
+  return Object.entries(manifest.items)
+    .filter(([, p]) => inSelections(p, selections))
+    .map(([id, p]) => ({ id: normId(id), path: p }));
 }
 
 /**
@@ -50,15 +57,21 @@ function relevant(manifest, selections) {
  */
 async function verifyCandidates(client, candidates) {
   if (!candidates.length) return { deleted: [], moved: [] };
-  const found = await client.resolveIds(candidates.map((c) => c.id), { thorough: true });
-  const deleted = [], moved = [];
+  const found = await client.resolveIds(
+    candidates.map((c) => c.id),
+    { thorough: true },
+  );
+  const deleted = [],
+    moved = [];
   for (const c of candidates) {
     const now = found.get(c.id);
     if (!now) deleted.push(c);
     else if (normPath(now.path) !== normPath(c.path)) moved.push({ id: c.id, path: now.path, from: c.path });
   }
   deleted.sort((a, b) => a.path.split('/').length - b.path.split('/').length);
-  const top = deleted.filter((d) => !deleted.some((o) => o !== d && isSameOrUnder(d.path, o.path) && normPath(d.path) !== normPath(o.path)));
+  const top = deleted.filter(
+    (d) => !deleted.some((o) => o !== d && isSameOrUnder(d.path, o.path) && normPath(d.path) !== normPath(o.path)),
+  );
   for (const t of top) t.items = deleted.filter((d) => isSameOrUnder(d.path, t.path)).length;
   return { deleted: top, moved, deletedAll: deleted };
 }
@@ -74,13 +87,28 @@ async function detectAfterPull(client, manifest, itemsDir, selections) {
 async function detectByIndex(client, manifest, selections, { log = () => {} } = {}) {
   const seen = new Map(); // id -> path in the index
   for (const s of selections) {
-    if (s.scope === 'SingleItem') { seen.set(normId(s.id), s.path); continue; }
-    await client.searchUpdatedUnder(s.id, (page) => { for (const it of page) seen.set(normId(it.id), it.path); return true; }, { pageSize: 500, maxPages: 200 });
+    if (s.scope === 'SingleItem') {
+      seen.set(normId(s.id), s.path);
+      continue;
+    }
+    await client.searchUpdatedUnder(
+      s.id,
+      (page) => {
+        for (const it of page) seen.set(normId(it.id), it.path);
+        return true;
+      },
+      { pageSize: 500, maxPages: 200 },
+    );
   }
   const known = relevant(manifest, selections);
   // Gone from the index, or at another path than last time (moved): confirm each by direct lookup.
-  const candidates = known.filter((m) => !seen.has(m.id) || (seen.get(m.id) && normPath(seen.get(m.id)) !== normPath(m.path)));
-  if (candidates.length) log(`${candidates.length} previously synced item(s) are missing from the cloud index or have moved. Checking each one directly…`);
+  const candidates = known.filter(
+    (m) => !seen.has(m.id) || (seen.get(m.id) && normPath(seen.get(m.id)) !== normPath(m.path)),
+  );
+  if (candidates.length)
+    log(
+      `${candidates.length} previously synced item(s) are missing from the cloud index or have moved. Checking each one directly…`,
+    );
   return verifyCandidates(client, candidates);
 }
 
@@ -93,4 +121,12 @@ function mergeAfterDelta(manifest, { deletedAll = [], changed = [], moved = [] }
   return { items };
 }
 
-module.exports = { loadManifest, saveManifest, itemsFromPulled, detectAfterPull, detectByIndex, mergeAfterDelta, verifyCandidates };
+module.exports = {
+  loadManifest,
+  saveManifest,
+  itemsFromPulled,
+  detectAfterPull,
+  detectByIndex,
+  mergeAfterDelta,
+  verifyCandidates,
+};

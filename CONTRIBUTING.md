@@ -23,6 +23,7 @@ cd sitecore-local-sync
 npm install
 npm start      # desktop app
 npm test       # engine tests
+npm run check  # lint + format check + tests (what CI runs)
 ```
 
 You don't need a Sitecore environment to work on most of the code. Without a project, the app opens in **demo mode** with sample content, and the test suite uses simulators instead of the real CLI and APIs.
@@ -78,6 +79,7 @@ xvfb-run -a npx electron --no-sandbox test/ui-smoke.js   # UI smoke test (Linux)
 
 ## Code style
 
+- ESLint and Prettier define the style (`eslint.config.js`, `.prettierrc.json`). Run `npm run format` before committing; CI fails on lint errors or unformatted files.
 - Plain JavaScript (CommonJS), `'use strict'`, no build step.
 - No new runtime dependencies without discussion. The app currently has none.
 - Small functions, clear names, and comments that explain *why* rather than *what*.
@@ -88,11 +90,11 @@ xvfb-run -a npx electron --no-sandbox test/ui-smoke.js   # UI smoke test (Linux)
 
 1. Fork the repo and create a branch from `main` (`fix/delta-language-filter`, `feat/vscode-extension`).
 2. Keep each pull request focused on one change.
-3. Run `npm test` and make sure everything passes.
+3. Run `npm run check` (lint, format check and tests) and make sure everything passes.
 4. Update the README (features, troubleshooting or limitations) if behaviour changes.
 5. In the description, explain the problem, the fix, and how you tested it. For sync behaviour, say whether you tested against a real environment, the simulator, or both.
 
-Commit messages: a short imperative summary (`Fix delta search when the index rejects _language`), with details in the body if needed.
+Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/): `fix(sync): retry delta search when the index rejects _language`, `feat(doctor): explain why the local CM is unhealthy`. Keep the summary short and imperative, with details in the body if needed.
 
 ## Reporting bugs
 

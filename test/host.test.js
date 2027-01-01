@@ -6,12 +6,31 @@ const { createHost } = require('../src/host/handlers');
 
 function memHost() {
   let s = {};
-  return createHost({ settings: { get: () => s, set: (p) => { s = { ...s, ...p }; return s; } }, secrets: { get: async () => null, set: async () => {} }, send: () => {} });
+  return createHost({
+    settings: {
+      get: () => s,
+      set: (p) => {
+        s = { ...s, ...p };
+        return s;
+      },
+    },
+    secrets: { get: async () => null, set: async () => {} },
+    send: () => {},
+  });
 }
 
 test('pane sizes are stored only as known CSS variables with pixel values', async () => {
   const host = memHost();
-  const r = await host.handle('settings:set', { layout: { '--col-tree': '420px', '--row-tree': '300px', '--evil': '1px', '--tree-h': 'calc(100vh)', '--col-sync': '99999px' }, other: 'x' });
+  const r = await host.handle('settings:set', {
+    layout: {
+      '--col-tree': '420px',
+      '--row-tree': '300px',
+      '--evil': '1px',
+      '--tree-h': 'calc(100vh)',
+      '--col-sync': '99999px',
+    },
+    other: 'x',
+  });
   assert.equal(r.ok, true);
   assert.deepEqual(r.data.layout, { '--col-tree': '420px', '--row-tree': '300px' });
   assert.equal(r.data.other, undefined);

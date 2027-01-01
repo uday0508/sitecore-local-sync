@@ -34,7 +34,13 @@ test('reads endpoints, follows refs case-insensitively, detects local hosts', ()
   assert.equal(prod.host, 'https://xmc-acme-prod.sitecorecloud.io');
   assert.equal(prod.accessToken, 'old-token');
   assert.equal(prod.tokenSource, 'xmCloud');
-  assert.deepEqual(p.endpoints.map((e) => [e.name, e.isLocal]), [['prod', false], ['local', true]]);
+  assert.deepEqual(
+    p.endpoints.map((e) => [e.name, e.isLocal]),
+    [
+      ['prod', false],
+      ['local', true],
+    ],
+  );
   assert.ok(isLocalHost('https://xmcloudcm.localhost'));
   assert.ok(isLocalHost('http://127.0.0.1:8080'));
   assert.ok(!isLocalHost('https://evil.localhost.example.com'));
@@ -43,19 +49,25 @@ test('reads endpoints, follows refs case-insensitively, detects local hosts', ()
 test('dependency discovery brings datasources, media, renderings and the full template chain', async () => {
   const client = fakeClient(sampleTree());
   const r = await discoverDependencies(client, [HOME], {});
-  const by = (cat) => r.dependencies.filter((d) => d.category === cat).map((d) => d.path).sort();
+  const by = (cat) =>
+    r.dependencies
+      .filter((d) => d.category === cat)
+      .map((d) => d.path)
+      .sort();
   assert.deepEqual(by('content'), ['/sitecore/content/Tenant/Site/Data/Promos/Promo A']);
   assert.deepEqual(by('media'), ['/sitecore/media library/Project/Site/hero']);
   assert.deepEqual(by('layout'), ['/sitecore/layout/Renderings/Project/Site/Promo']);
   assert.deepEqual(by('template'), [
-    '/sitecore/templates/Foundation/Tenant',            // template of parent folders Tenant/Site
-    '/sitecore/templates/Project/Site/Folder',          // template of parent folders Data/Promos
-    '/sitecore/templates/Project/Site/Page',            // template of Home
-    '/sitecore/templates/Project/Site/Promo',           // template of the Promo A datasource + rendering params
-    '/sitecore/templates/Project/Site/_Base Page',      // base template of Page
+    '/sitecore/templates/Foundation/Tenant', // template of parent folders Tenant/Site
+    '/sitecore/templates/Project/Site/Folder', // template of parent folders Data/Promos
+    '/sitecore/templates/Project/Site/Page', // template of Home
+    '/sitecore/templates/Project/Site/Promo', // template of the Promo A datasource + rendering params
+    '/sitecore/templates/Project/Site/_Base Page', // base template of Page
   ]);
   // System templates are built in, so they are skipped, not pulled.
-  assert.ok(r.skipped.some((x) => /System\/Templates\/Standard template/.test(x.path) && x.why === 'built into every CM'));
+  assert.ok(
+    r.skipped.some((x) => /System\/Templates\/Standard template/.test(x.path) && x.why === 'built into every CM'),
+  );
   // The About link target is inside the selected tree, so it is not added again.
   assert.ok(!r.dependencies.some((d) => d.path.endsWith('/Home/About')));
 });
@@ -80,7 +92,9 @@ test('plan: templates go first, with subtree and CreateOnly so local definitions
   assert.ok(lastTemplate < firstContent, 'all templates before any content');
   assert.equal(plan.includes.find((i) => i.kind === 'layout').allowedPushOperations, 'CreateOnly');
   const over = buildPlan({ selections: [HOME], dependencies: r.dependencies, overwriteDefinitions: true });
-  assert.ok(over.includes.filter((i) => i.kind === 'template').every((i) => i.allowedPushOperations === 'CreateAndUpdate'));
+  assert.ok(
+    over.includes.filter((i) => i.kind === 'template').every((i) => i.allowedPushOperations === 'CreateAndUpdate'),
+  );
 });
 
 test('plan removes overlaps, adds CreateOnly parents and orders templates/renderings first', () => {
@@ -97,7 +111,10 @@ test('plan removes overlaps, adds CreateOnly parents and orders templates/render
   assert.ok(plan.includes[0].path.startsWith('/sitecore/layout'));
   plan.includes.forEach((inc, i) => {
     const later = plan.includes.slice(i + 1);
-    assert.ok(!later.some((o) => inc.path.toLowerCase().startsWith(o.path.toLowerCase() + '/')), `${inc.path} comes before its parent`);
+    assert.ok(
+      !later.some((o) => inc.path.toLowerCase().startsWith(o.path.toLowerCase() + '/')),
+      `${inc.path} comes before its parent`,
+    );
   });
   const tenant = plan.includes.find((i) => i.path === '/sitecore/content/Tenant');
   assert.equal(tenant.allowedPushOperations, 'CreateOnly');
@@ -110,18 +127,26 @@ test('plan removes overlaps, adds CreateOnly parents and orders templates/render
 });
 
 test('mirror mode only applies delete to user selections', () => {
-  const plan = buildPlan({ selections: [HOME], dependencies: [{ path: '/sitecore/media library/Project/Site/hero', category: 'media' }], pushMode: 'mirror' });
+  const plan = buildPlan({
+    selections: [HOME],
+    dependencies: [{ path: '/sitecore/media library/Project/Site/hero', category: 'media' }],
+    pushMode: 'mirror',
+  });
   assert.equal(plan.includes.find((i) => i.path === HOME.path).allowedPushOperations, 'CreateUpdateAndDelete');
   assert.equal(plan.includes.find((i) => i.kind === 'media').allowedPushOperations, 'CreateAndUpdate');
 });
 
 test('delta finds only items updated after the last sync', async () => {
   const changed = await findChangedItems(fakeClient(sampleTree()), [HOME], '2025-11-11T00:00:00Z');
-  assert.deepEqual(changed.map((c) => c.path), ['/sitecore/content/Tenant/Site/Home/Data/Text 1']);
+  assert.deepEqual(
+    changed.map((c) => c.path),
+    ['/sitecore/content/Tenant/Site/Home/Data/Text 1'],
+  );
 });
 
 test('masking replaces named fields and scrubs emails in block values', () => {
-  const yml = '---\nSharedFields:\n- ID: "a"\n  Hint: Email\n  Value: ceo@acme.com\n- ID: "b"\n  Hint: Text\n  Value: |\n    Mail jane@acme.com now\n    second line\n- ID: "c"\n  Hint: Title\n  Value: Hello\n';
+  const yml =
+    '---\nSharedFields:\n- ID: "a"\n  Hint: Email\n  Value: ceo@acme.com\n- ID: "b"\n  Hint: Text\n  Value: |\n    Mail jane@acme.com now\n    second line\n- ID: "c"\n  Hint: Title\n  Value: Hello\n';
   const r = maskYamlText(yml, { enabled: true });
   assert.match(r.text, /Hint: Email\n {2}Value: "\*\*\*"/);
   assert.match(r.text, /Mail masked@example\.invalid now\n {4}second line/);
@@ -137,12 +162,34 @@ test('refuses to push anywhere except a local CM', () => {
 });
 
 test('GraphQL client blocks mutations, retries 401 with a fresh token, batches ID lookups', async () => {
-  let tokenCalls = 0; const bodies = [];
-  const tokenProvider = { getToken: async (force) => { tokenCalls++; return force ? 'fresh' : 'stale'; } };
+  let tokenCalls = 0;
+  const bodies = [];
+  const tokenProvider = {
+    getToken: async (force) => {
+      tokenCalls++;
+      return force ? 'fresh' : 'stale';
+    },
+  };
   const fetchImpl = async (url, init) => {
-    const auth = init.headers.Authorization; bodies.push(JSON.parse(init.body).query);
+    const auth = init.headers.Authorization;
+    bodies.push(JSON.parse(init.body).query);
     if (auth === 'Bearer stale') return { ok: false, status: 401, text: async () => 'unauthorized' };
-    return { ok: true, status: 200, text: async () => JSON.stringify({ data: { i0: { itemId: G(5).replace(/-/g, ''), name: 'x', path: '/sitecore/content/x', template: { name: 't', templateId: 'abc' } }, i1: null } }) };
+    return {
+      ok: true,
+      status: 200,
+      text: async () =>
+        JSON.stringify({
+          data: {
+            i0: {
+              itemId: G(5).replace(/-/g, ''),
+              name: 'x',
+              path: '/sitecore/content/x',
+              template: { name: 't', templateId: 'abc' },
+            },
+            i1: null,
+          },
+        }),
+    };
   };
   const c = new AuthoringClient({ host: 'xmc-acme-prod.sitecorecloud.io', tokenProvider, fetchImpl });
   assert.equal(c.endpoint, 'https://xmc-acme-prod.sitecorecloud.io/sitecore/api/authoring/graphql/v1/');
@@ -158,8 +205,12 @@ test('end to end: plan, pull, mask, push in an isolated workspace, record state,
   const dir = tempProject();
   const project = loadProject(dir);
   const profile = saveProfile(dir, {
-    name: 'Homepage', source: 'prod', target: 'local', selections: [HOME],
-    dependencies: { media: true, datasources: true }, mask: { enabled: true },
+    name: 'Homepage',
+    source: 'prod',
+    target: 'local',
+    selections: [HOME],
+    dependencies: { media: true, datasources: true },
+    mask: { enabled: true },
   });
   assert.equal(listProfiles(dir).length, 1);
   const planned = await planSync(fakeClient(sampleTree()), profile, { projectRoot: dir });
@@ -182,7 +233,10 @@ test('end to end: plan, pull, mask, push in an isolated workspace, record state,
   assert.equal(user.endpoints.prod.host, 'https://xmc-acme-prod.sitecorecloud.io');
   // allowWrite was only enabled in the private workspace copy, never in the user's file.
   assert.equal(user.endpoints.prod.allowWrite, undefined);
-  assert.equal(JSON.parse(fs.readFileSync(path.join(ws, '.sitecore', 'user.json'), 'utf8')).endpoints.prod.allowWrite, true);
+  assert.equal(
+    JSON.parse(fs.readFileSync(path.join(ws, '.sitecore', 'user.json'), 'utf8')).endpoints.prod.allowWrite,
+    true,
+  );
   assert.ok(fs.existsSync(path.join(projectDataDir(dir), 'user.json.bak')));
 
   // Masking ran before push.
@@ -192,18 +246,31 @@ test('end to end: plan, pull, mask, push in an isolated workspace, record state,
 
   // State recorded, so a delta run now works.
   assert.ok(getLastSync(dir, 'Homepage'));
-  const delta = await planSync(fakeClient(sampleTree()), profile, { mode: 'delta', projectRoot: dir, since: '2025-11-11T00:00:00Z' });
+  const delta = await planSync(fakeClient(sampleTree()), profile, {
+    mode: 'delta',
+    projectRoot: dir,
+    since: '2025-11-11T00:00:00Z',
+  });
   assert.ok(delta.plan.includes.some((i) => i.kind === 'changed' && i.path.endsWith('Text 1')));
 });
 
 test('a failing CLI step surfaces an error event and does not record a sync', async () => {
   const dir = tempProject();
   const project = loadProject(dir);
-  const profile = saveProfile(dir, { name: 'X', source: 'prod', target: 'local', selections: [HOME], dependencies: { media: false, datasources: false } });
+  const profile = saveProfile(dir, {
+    name: 'X',
+    source: 'prod',
+    target: 'local',
+    selections: [HOME],
+    dependencies: { media: false, datasources: false },
+  });
   const planned = await planSync(fakeClient(sampleTree()), profile, { projectRoot: dir });
   process.env.FAKE_FAIL = 'push';
   const events = [];
-  await assert.rejects(executeSync(project, profile, planned, { dotnet: fakeDotnet(), onEvent: (e) => events.push(e) }), /exited with code 3/);
+  await assert.rejects(
+    executeSync(project, profile, planned, { dotnet: fakeDotnet(), onEvent: (e) => events.push(e) }),
+    /exited with code 3/,
+  );
   delete process.env.FAKE_FAIL;
   assert.ok(events.some((e) => e.type === 'error'));
   assert.equal(getLastSync(dir, 'X'), null);
@@ -211,15 +278,35 @@ test('a failing CLI step surfaces an error event and does not record a sync', as
 
 test('nothing is written into the project folder (except refreshed CLI tokens in .sitecore/user.json)', async () => {
   const dir = tempProject();
-  const list = (d) => { const out = []; const w = (x) => { for (const e of fs.readdirSync(x, { withFileTypes: true })) { const p = path.join(x, e.name); if (e.isDirectory()) w(p); else out.push(path.relative(d, p)); } }; w(d); return out.sort(); };
+  const list = (d) => {
+    const out = [];
+    const w = (x) => {
+      for (const e of fs.readdirSync(x, { withFileTypes: true })) {
+        const p = path.join(x, e.name);
+        if (e.isDirectory()) w(p);
+        else out.push(path.relative(d, p));
+      }
+    };
+    w(d);
+    return out.sort();
+  };
   const before = list(dir);
   const project = loadProject(dir);
-  const profile = saveProfile(dir, { name: 'G', source: 'prod', target: 'local', selections: [HOME], dependencies: {} });
+  const profile = saveProfile(dir, {
+    name: 'G',
+    source: 'prod',
+    target: 'local',
+    selections: [HOME],
+    dependencies: {},
+  });
   const planned = await planSync(fakeClient(sampleTree()), profile, { projectRoot: dir });
   await executeSync(project, profile, planned, { dotnet: fakeDotnet() });
   assert.deepEqual(list(dir), before, 'no new files in the project');
   assert.ok(fs.existsSync(path.join(projectDataDir(dir), 'profiles.json')));
-  assert.ok(!fs.existsSync(path.join(projectDataDir(dir), 'workspace', 'items')), 'pulled items cleaned up after a successful sync');
+  assert.ok(
+    !fs.existsSync(path.join(projectDataDir(dir), 'workspace', 'items')),
+    'pulled items cleaned up after a successful sync',
+  );
 });
 
 // ---- Regression: user.json with only the CLI login ("xmCloud" -> Deploy API) and a local "default" ----
@@ -230,14 +317,27 @@ const os = require('os');
 
 const LOGIN_ONLY = {
   endpoints: {
-    xmCloud: { host: 'https://xmclouddeploy-api.sitecorecloud.io/', authority: 'https://auth.sitecorecloud.io/', clientId: 'Chi8E', accessToken: 'a', refreshToken: 'r', allowWrite: true },
+    xmCloud: {
+      host: 'https://xmclouddeploy-api.sitecorecloud.io/',
+      authority: 'https://auth.sitecorecloud.io/',
+      clientId: 'Chi8E',
+      accessToken: 'a',
+      refreshToken: 'r',
+      allowWrite: true,
+    },
     default: { ref: 'xmCloud', host: 'https://xmcloudcm.localhost/', allowWrite: true },
   },
 };
 
 test('the CLI login endpoint (Deploy API host) is never offered as a sync source', () => {
   const eps = listEndpoints(LOGIN_ONLY);
-  assert.deepEqual(eps.map((e) => [e.name, e.kind]), [['xmCloud', 'login'], ['default', 'local']]);
+  assert.deepEqual(
+    eps.map((e) => [e.name, e.kind]),
+    [
+      ['xmCloud', 'login'],
+      ['default', 'local'],
+    ],
+  );
   assert.ok(isLoginEndpoint('xmCloud', LOGIN_ONLY.endpoints.xmCloud));
   const p = loadProject(tempProject());
   p.userJson = LOGIN_ONLY;
@@ -251,8 +351,11 @@ test('an environment endpoint without its own host does not inherit the Deploy A
 });
 
 test('a clear message when the host is not a CM (404)', async () => {
-  const c = new AuthoringClient({ host: 'https://xmclouddeploy-api.sitecorecloud.io', tokenProvider: { getToken: async () => 't' },
-    fetchImpl: async () => ({ ok: false, status: 404, text: async () => '' }) });
+  const c = new AuthoringClient({
+    host: 'https://xmclouddeploy-api.sitecorecloud.io',
+    tokenProvider: { getToken: async () => 't' },
+    fetchImpl: async () => ({ ok: false, status: 404, text: async () => '' }),
+  });
   await assert.rejects(c.listSites(), /No Authoring API found.*404/);
 });
 
@@ -264,27 +367,37 @@ test('parses CLI JSON even with banner text around it', () => {
 test('discovers projects/environments and connects one through the Sitecore CLI', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fakecli-'));
   const script = path.join(dir, 'dotnet');
-  fs.writeFileSync(script, `#!/usr/bin/env node
+  fs.writeFileSync(
+    script,
+    `#!/usr/bin/env node
 const a = process.argv.slice(2).join(' ');
 require('fs').appendFileSync(require('path').join(process.cwd(), 'cli.log'), a + '\\n');
-if (a.includes('project list')) console.log('Info: org Acme\\n[{"Id":"p1","Name":"Biztech"}]');
+if (a.includes('project list')) console.log('Info: org Acme\\n[{"Id":"p1","Name":"Fabrikam"}]');
 else if (a.includes('environment list')) console.log(JSON.stringify([{ id: 'e1', name: 'dev', host: 'xmc-biz-dev.sitecorecloud.io', isProd: false }]));
 else if (a.includes('environment connect')) {
   const f = '.sitecore/user.json'; const u = JSON.parse(require('fs').readFileSync(f, 'utf8'));
   u.endpoints.dev = { ref: 'xmCloud', allowWrite: false, host: 'https://xmc-biz-dev.sitecorecloud.io' };
   require('fs').writeFileSync(f, JSON.stringify(u));
 }
-`);
+`,
+  );
   fs.chmodSync(script, 0o755);
   const proj = tempProject();
   fs.writeFileSync(path.join(proj, '.sitecore', 'user.json'), JSON.stringify(LOGIN_ONLY));
   const opts = { dotnet: script };
-  assert.deepEqual(await listProjects(proj, opts), [{ id: 'p1', name: 'Biztech' }]);
+  assert.deepEqual(await listProjects(proj, opts), [{ id: 'p1', name: 'Fabrikam' }]);
   const envs = await listEnvironments(proj, 'p1', opts);
   assert.equal(envs[0].host, 'xmc-biz-dev.sitecorecloud.io');
   await connectEnvironment(proj, 'e1', opts);
   const eps = loadProject(proj).endpoints;
-  assert.deepEqual(eps.map((e) => [e.name, e.kind]), [['xmCloud', 'login'], ['default', 'local'], ['dev', 'cloud']]);
+  assert.deepEqual(
+    eps.map((e) => [e.name, e.kind]),
+    [
+      ['xmCloud', 'login'],
+      ['default', 'local'],
+      ['dev', 'cloud'],
+    ],
+  );
   // Token comes from the login endpoint through the ref.
   assert.equal(resolveEndpoint(loadProject(proj).userJson, 'dev').accessToken, 'a');
   const log = fs.readFileSync(path.join(proj, 'cli.log'), 'utf8');
@@ -300,21 +413,51 @@ const { readPulledItems } = require('../src/core/closure');
 function bigTree() {
   const t = sampleTree();
   // Deep in Home, past any scan cap: an item whose template (and its base) nothing else uses.
-  t.push({ id: G(60), path: '/sitecore/content/Tenant/Site/Home/Products', updated: '20250101T000000Z', template: G(100) });
-  t.push({ id: G(61), path: '/sitecore/content/Tenant/Site/Home/Products/Data', updated: '20250101T000000Z', template: G(103) });
-  t.push({ id: G(62), path: '/sitecore/content/Tenant/Site/Home/Products/Data/Quick Links', updated: '20250101T000000Z', template: G(110) });
-  t.push({ id: G(110), path: '/sitecore/templates/Project/Site/Mock-Link List', fields: { '__Base template': `{${G(111)}}` } });
+  t.push({
+    id: G(60),
+    path: '/sitecore/content/Tenant/Site/Home/Products',
+    updated: '20250101T000000Z',
+    template: G(100),
+  });
+  t.push({
+    id: G(61),
+    path: '/sitecore/content/Tenant/Site/Home/Products/Data',
+    updated: '20250101T000000Z',
+    template: G(103),
+  });
+  t.push({
+    id: G(62),
+    path: '/sitecore/content/Tenant/Site/Home/Products/Data/Quick Links',
+    updated: '20250101T000000Z',
+    template: G(110),
+  });
+  t.push({
+    id: G(110),
+    path: '/sitecore/templates/Project/Site/Mock-Link List',
+    fields: { '__Base template': `{${G(111)}}` },
+  });
   t.push({ id: G(111), path: '/sitecore/templates/Project/Site/_Link List Base', fields: {} });
   t.push({ id: G(112), path: '/sitecore/templates/System/Custom/Odd Template', fields: {} });
-  t.push({ id: G(63), path: '/sitecore/content/Tenant/Site/Home/About/Odd', updated: '20250101T000000Z', template: G(112) });
+  t.push({
+    id: G(63),
+    path: '/sitecore/content/Tenant/Site/Home/About/Odd',
+    updated: '20250101T000000Z',
+    template: G(112),
+  });
   return t;
 }
 const SYSTEM_TEMPLATES = [G(199)];
 
 test('reads template IDs and base templates from pulled SCS files', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'yml-'));
-  fs.writeFileSync(path.join(dir, 'a.yml'), `---\nID: "${G(62)}"\nParent: "x"\nTemplate: "${G(110)}"\nPath: /sitecore/content/x\nLanguages:\n- Language: en\n  Versions:\n  - Version: 1\n    Fields:\n    - ID: "f"\n      Hint: Title\n      Value: hi\n`);
-  fs.writeFileSync(path.join(dir, 'b.yml'), `---\nID: "${G(110)}"\nTemplate: "ab3c1b4a-0000-0000-0000-000000000000"\nPath: /sitecore/templates/x\nSharedFields:\n- ID: "12c33f3f-86c5-43a5-aeb4-5598cec45116"\n  Hint: __Base template\n  Value: |\n    {${G(111)}}\n    {${G(101)}}\n- ID: "z"\n  Hint: __Icon\n  Value: {${G(5)}}\n`);
+  fs.writeFileSync(
+    path.join(dir, 'a.yml'),
+    `---\nID: "${G(62)}"\nParent: "x"\nTemplate: "${G(110)}"\nPath: /sitecore/content/x\nLanguages:\n- Language: en\n  Versions:\n  - Version: 1\n    Fields:\n    - ID: "f"\n      Hint: Title\n      Value: hi\n`,
+  );
+  fs.writeFileSync(
+    path.join(dir, 'b.yml'),
+    `---\nID: "${G(110)}"\nTemplate: "ab3c1b4a-0000-0000-0000-000000000000"\nPath: /sitecore/templates/x\nSharedFields:\n- ID: "12c33f3f-86c5-43a5-aeb4-5598cec45116"\n  Hint: __Base template\n  Value: |\n    {${G(111)}}\n    {${G(101)}}\n- ID: "z"\n  Hint: __Icon\n  Value: {${G(5)}}\n`,
+  );
   const r = readPulledItems(dir);
   assert.ok(r.ids.has(G(62).replace(/-/g, '')) && r.ids.has(G(110).replace(/-/g, '')));
   const refs = [...r.templateRefs.keys()];
@@ -328,12 +471,22 @@ test('templates missed by the scan cap are found after pull, with their base cha
   const dir = tempProject();
   const project = loadProject(dir);
   const client = fakeClient(tree);
-  const profile = saveProfile(dir, { name: 'Big', source: 'prod', target: 'local', selections: [HOME], dependencies: {} });
+  const profile = saveProfile(dir, {
+    name: 'Big',
+    source: 'prod',
+    target: 'local',
+    selections: [HOME],
+    dependencies: {},
+  });
   // Tiny scan cap: discovery won't see Quick Links, like a real site with more than 500 items.
   const planned = await planSync(client, { ...profile, dependencies: { maxScanItems: 1 } }, { projectRoot: dir });
   assert.ok(!planned.plan.includes.some((i) => i.path.endsWith('Mock-Link List')), 'scan really missed it');
   const logs = [];
-  await executeSync(project, profile, planned, { client, dotnet: fakeDotnetTree(tree, { localTemplates: [...SYSTEM_TEMPLATES, G(112)] }), onEvent: (e) => e.type === 'log' && logs.push(e.message) });
+  await executeSync(project, profile, planned, {
+    client,
+    dotnet: fakeDotnetTree(tree, { localTemplates: [...SYSTEM_TEMPLATES, G(112)] }),
+    onEvent: (e) => e.type === 'log' && logs.push(e.message),
+  });
   const ws = path.join(projectDataDir(dir), 'workspace');
   const mod = JSON.parse(fs.readFileSync(path.join(ws, 'DevSync.module.json'), 'utf8')).items.includes;
   const ml = mod.findIndex((i) => i.path.endsWith('Mock-Link List'));
@@ -352,10 +505,19 @@ test('if the local CM still reports a missing template, DevSync pulls it and ret
   const dir = tempProject();
   const project = loadProject(dir);
   const client = fakeClient(tree);
-  const profile = saveProfile(dir, { name: 'Odd', source: 'prod', target: 'local', selections: [HOME], dependencies: {} });
+  const profile = saveProfile(dir, {
+    name: 'Odd',
+    source: 'prod',
+    target: 'local',
+    selections: [HOME],
+    dependencies: {},
+  });
   const planned = await planSync(client, profile, { projectRoot: dir });
   // G(112) lives under /System, so it's assumed built in and skipped, but this local CM lacks it.
-  await executeSync(project, profile, planned, { client, dotnet: fakeDotnetTree(tree, { localTemplates: SYSTEM_TEMPLATES }) });
+  await executeSync(project, profile, planned, {
+    client,
+    dotnet: fakeDotnetTree(tree, { localTemplates: SYSTEM_TEMPLATES }),
+  });
   const ws = path.join(projectDataDir(dir), 'workspace');
   const calls = fs.readFileSync(path.join(ws, 'calls.log'), 'utf8').trim().split('\n');
   assert.deepEqual(calls, ['sitecore ser pull -n prod', 'sitecore ser push -n local', 'sitecore ser push -n local']);
@@ -369,9 +531,21 @@ test('an item whose template exists nowhere (orphan) is left out with a clear wa
   const dir = tempProject();
   const project = loadProject(dir);
   const client = fakeClient(tree);
-  const profile = saveProfile(dir, { name: 'Gone', source: 'prod', target: 'local', selections: [HOME], dependencies: {} });
+  const profile = saveProfile(dir, {
+    name: 'Gone',
+    source: 'prod',
+    target: 'local',
+    selections: [HOME],
+    dependencies: {},
+  });
   const planned = await planSync(client, profile, { projectRoot: dir });
-  const r = await executeSync(project, profile, planned, { client, dotnet: fakeDotnetTree(tree, { localTemplates: SYSTEM_TEMPLATES }) });
-  assert.deepEqual(r.orphans.map((o) => o.path), ['/sitecore/content/Tenant/Site/Home/About/Odd']);
+  const r = await executeSync(project, profile, planned, {
+    client,
+    dotnet: fakeDotnetTree(tree, { localTemplates: SYSTEM_TEMPLATES }),
+  });
+  assert.deepEqual(
+    r.orphans.map((o) => o.path),
+    ['/sitecore/content/Tenant/Site/Home/About/Odd'],
+  );
   assert.ok(r.warnings.some((w) => /00000112.*doesn't exist in the cloud/.test(w)));
 });

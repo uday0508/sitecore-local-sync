@@ -21,14 +21,14 @@ function classify(path) {
 }
 
 const DEFAULT_DEP_OPTIONS = {
-  media: true,          // images and files referenced by fields
-  datasources: true,    // content items referenced by layout or fields (shared datasources, global data)
-  templates: true,      // templates of every synced item, plus their base-template chains
-  renderings: true,     // rendering definitions used in layouts
-  projectOnly: false,   // true: only take templates and renderings under a /Project/ folder
-  maxDepth: 2,          // follow content references this many levels deep
-  deepScan: true,       // for "with descendants" selections, scan descendants as well as the root
-  maxScanItems: 1000,   // cap on items scanned per selection (templates are completed after pull regardless)
+  media: true, // images and files referenced by fields
+  datasources: true, // content items referenced by layout or fields (shared datasources, global data)
+  templates: true, // templates of every synced item, plus their base-template chains
+  renderings: true, // rendering definitions used in layouts
+  projectOnly: false, // true: only take templates and renderings under a /Project/ folder
+  maxDepth: 2, // follow content references this many levels deep
+  deepScan: true, // for "with descendants" selections, scan descendants as well as the root
+  maxScanItems: 1000, // cap on items scanned per selection (templates are completed after pull regardless)
   languages: ['en'],
 };
 
@@ -52,8 +52,8 @@ const ALWAYS_PRESENT = [
 async function discoverDependencies(client, selections, options = {}, log = () => {}) {
   const opt = { ...DEFAULT_DEP_OPTIONS, ...options };
   const covered = (path) => selections.some((s) => coveredBySelection(path, s));
-  const known = new Map();     // id -> resolved info (or null when not found)
-  const deps = new Map();      // id -> dependency record
+  const known = new Map(); // id -> resolved info (or null when not found)
+  const deps = new Map(); // id -> dependency record
   const skipped = [];
   const limit = pLimit(6);
   const visited = new Set();
@@ -76,7 +76,10 @@ async function discoverDependencies(client, selections, options = {}, log = () =
       } catch (e) {
         log(`Search not available for ${s.path} (${e.message}). Scanning only the selected item.`);
       }
-      if (ids.length >= opt.maxScanItems) log(`${s.path}: scanned the first ${opt.maxScanItems} items for references. Templates of every pulled item are still checked after the pull.`);
+      if (ids.length >= opt.maxScanItems)
+        log(
+          `${s.path}: scanned the first ${opt.maxScanItems} items for references. Templates of every pulled item are still checked after the pull.`,
+        );
       start.push(...ids.slice(0, opt.maxScanItems));
     }
   }
@@ -89,46 +92,73 @@ async function discoverDependencies(client, selections, options = {}, log = () =
       const addRef = (g, mode, depth, asTemplate = false) => {
         if (!g || g === NULL_ID) return;
         const prev = refs.get(g);
-        if (!prev || (prev.mode === 'templates' && mode === 'all')) refs.set(g, { mode, depth, asTemplate: asTemplate || !!(prev && prev.asTemplate) });
+        if (!prev || (prev.mode === 'templates' && mode === 'all'))
+          refs.set(g, { mode, depth, asTemplate: asTemplate || !!(prev && prev.asTemplate) });
         else if (asTemplate) prev.asTemplate = true;
       };
-      await Promise.all(frontier.filter((f) => !visited.has(f.id)).map((f) => limit(async () => {
-        visited.add(f.id);
-        for (const lang of opt.languages) {
-          let item;
-          try { item = await client.getItemFields(f.id, lang); } catch (e) { log(`Could not read ${f.id}: ${e.message}`); continue; }
-          if (!item) continue;
-          scanned++;
-          // Whatever an item uses as its template IS a template, wherever it lives.
-          if (item.templateId && opt.templates) addRef(item.templateId, 'templates', f.depth, true);
-          for (const fld of item.fields) {
-            const isBase = /^__base template$/i.test(fld.name);
-            if (/^(__revision|__owner|__updated by|__created by|__lock)$/i.test(fld.name)) continue;
-            const value = String(fld.value || '').replace(/\buid="\{?[0-9a-fA-F-]{36}\}?"/g, '');
-            for (const g of extractGuids(value)) if (g !== f.id) addRef(g, isBase ? 'templates' : f.mode, f.depth, isBase);
-          }
-        }
-      })));
+      await Promise.all(
+        frontier
+          .filter((f) => !visited.has(f.id))
+          .map((f) =>
+            limit(async () => {
+              visited.add(f.id);
+              for (const lang of opt.languages) {
+                let item;
+                try {
+                  item = await client.getItemFields(f.id, lang);
+                } catch (e) {
+                  log(`Could not read ${f.id}: ${e.message}`);
+                  continue;
+                }
+                if (!item) continue;
+                scanned++;
+                // Whatever an item uses as its template IS a template, wherever it lives.
+                if (item.templateId && opt.templates) addRef(item.templateId, 'templates', f.depth, true);
+                for (const fld of item.fields) {
+                  const isBase = /^__base template$/i.test(fld.name);
+                  if (/^(__revision|__owner|__updated by|__created by|__lock)$/i.test(fld.name)) continue;
+                  const value = String(fld.value || '').replace(/\buid="\{?[0-9a-fA-F-]{36}\}?"/g, '');
+                  for (const g of extractGuids(value))
+                    if (g !== f.id) addRef(g, isBase ? 'templates' : f.mode, f.depth, isBase);
+                }
+              }
+            }),
+          ),
+      );
 
       const unresolved = [...refs.keys()].filter((g) => !known.has(g));
       if (unresolved.length) {
         log(`Resolving ${unresolved.length} referenced IDs (${label}, round ${round + 1})`);
-        const resolved = await client.resolveIds(unresolved, { onProgress: (d, t) => { if (t > 500 && d % 500 < 25 && d < t) log(`  resolved ${d} of ${t}`); } });
+        const resolved = await client.resolveIds(unresolved, {
+          onProgress: (d, t) => {
+            if (t > 500 && d % 500 < 25 && d < t) log(`  resolved ${d} of ${t}`);
+          },
+        });
         for (const [k, v] of resolved) known.set(k, v);
       }
 
       const next = [];
       for (const [g, src] of refs) {
         const info = known.get(g);
-        if (!info || deps.has(g)) continue;  // not an item (e.g. a rendering uid), or already added
-        if (covered(info.path)) continue;    // already inside a selected tree
+        if (!info || deps.has(g)) continue; // not an item (e.g. a rendering uid), or already added
+        if (covered(info.path)) continue; // already inside a selected tree
         const category = src.asTemplate ? 'template' : classify(info.path);
         // Templates and renderings only lead to more templates.
         if (src.mode === 'templates' && category !== 'template') continue;
         const verdict = accept(category, info.path, opt);
-        if (!verdict.ok) { skipped.push({ ...info, category, why: verdict.why }); continue; }
-        deps.set(g, { id: g, path: info.path, name: info.name, category, reason: src.mode === 'templates' ? 'template chain' : `referenced (level ${src.depth + 1})` });
-        if (category === 'content' && src.depth + 1 <= opt.maxDepth) next.push({ id: g, mode: 'all', depth: src.depth + 1 });
+        if (!verdict.ok) {
+          skipped.push({ ...info, category, why: verdict.why });
+          continue;
+        }
+        deps.set(g, {
+          id: g,
+          path: info.path,
+          name: info.name,
+          category,
+          reason: src.mode === 'templates' ? 'template chain' : `referenced (level ${src.depth + 1})`,
+        });
+        if (category === 'content' && src.depth + 1 <= opt.maxDepth)
+          next.push({ id: g, mode: 'all', depth: src.depth + 1 });
         else if (category === 'content') next.push({ id: g, mode: 'templates', depth: src.depth + 1 }); // still needs its template
         if (category === 'template' || category === 'layout') next.push({ id: g, mode: 'templates', depth: 0 });
       }
@@ -148,8 +178,9 @@ async function discoverDependencies(client, selections, options = {}, log = () =
     if (ancestorPaths.size) {
       log(`Checking templates of ${ancestorPaths.size} parent folder(s)`);
       const byPath = await client.resolvePaths([...ancestorPaths]);
-      const tplIds = [...new Set([...byPath.values()].filter((x) => x && x.templateId).map((x) => x.templateId))]
-        .filter((t) => !deps.has(t));
+      const tplIds = [
+        ...new Set([...byPath.values()].filter((x) => x && x.templateId).map((x) => x.templateId)),
+      ].filter((t) => !deps.has(t));
       const toResolve = tplIds.filter((id) => !known.has(id));
       if (toResolve.length) for (const [k, v] of await client.resolveIds(toResolve)) known.set(k, v);
       frontier = [];
@@ -157,8 +188,17 @@ async function discoverDependencies(client, selections, options = {}, log = () =
         const info = known.get(t);
         if (!info || covered(info.path)) continue;
         const verdict = accept('template', info.path, opt);
-        if (!verdict.ok) { skipped.push({ ...info, category: 'template', why: verdict.why }); continue; }
-        deps.set(t, { id: t, path: info.path, name: info.name, category: 'template', reason: 'template of a parent folder' });
+        if (!verdict.ok) {
+          skipped.push({ ...info, category: 'template', why: verdict.why });
+          continue;
+        }
+        deps.set(t, {
+          id: t,
+          path: info.path,
+          name: info.name,
+          category: 'template',
+          reason: 'template of a parent folder',
+        });
         frontier.push({ id: t, mode: 'templates', depth: 0 });
       }
       await run('parent templates');
@@ -171,8 +211,10 @@ async function discoverDependencies(client, selections, options = {}, log = () =
 function accept(category, path, opt) {
   if (ALWAYS_PRESENT.some((root) => isSameOrUnder(path, root))) return { ok: false, why: 'built into every CM' };
   switch (category) {
-    case 'media': return opt.media ? { ok: true } : { ok: false, why: 'media turned off' };
-    case 'content': return opt.datasources ? { ok: true } : { ok: false, why: 'datasources turned off' };
+    case 'media':
+      return opt.media ? { ok: true } : { ok: false, why: 'media turned off' };
+    case 'content':
+      return opt.datasources ? { ok: true } : { ok: false, why: 'datasources turned off' };
     case 'template':
       if (!opt.templates) return { ok: false, why: 'templates turned off' };
       if (opt.projectOnly && !/\/project\//i.test(path)) return { ok: false, why: 'not under /Project/' };
@@ -181,7 +223,8 @@ function accept(category, path, opt) {
       if (!opt.renderings) return { ok: false, why: 'renderings turned off' };
       if (opt.projectOnly && !/\/project\//i.test(path)) return { ok: false, why: 'not under /Project/' };
       return { ok: true };
-    default: return { ok: false, why: `${category} items are never synced` };
+    default:
+      return { ok: false, why: `${category} items are never synced` };
   }
 }
 
@@ -189,16 +232,21 @@ function coveredBySelection(path, s) {
   const d = depthBelow(path, s.path);
   if (d < 0) return false;
   switch (s.scope) {
-    case 'SingleItem': return d === 0;
-    case 'ItemAndChildren': return d <= 1;
-    case 'DescendantsOnly': return d >= 1;
-    default: return true; // ItemAndDescendants
+    case 'SingleItem':
+      return d === 0;
+    case 'ItemAndChildren':
+      return d <= 1;
+    case 'DescendantsOnly':
+      return d >= 1;
+    default:
+      return true; // ItemAndDescendants
   }
 }
 
 /** 0 = same item, 1 = child, ...; -1 when not under. */
 function depthBelow(child, parent) {
-  const c = normPath(child), p = normPath(parent);
+  const c = normPath(child),
+    p = normPath(parent);
   if (c === p) return 0;
   if (!c.startsWith(p + '/')) return -1;
   return c.slice(p.length + 1).split('/').length;

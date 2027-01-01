@@ -44,11 +44,19 @@ const SETTINGS_ALLOWED = ['lastSource', 'lastTarget', 'authMode', 'lastProfile',
 const LAYOUT_KEYS = ['--col-tree', '--col-sync', '--col-left', '--row-tree', '--tree-h'];
 function cleanLayout(v) {
   if (!v || typeof v !== 'object') return {};
-  return Object.fromEntries(Object.entries(v).filter(([k, x]) => LAYOUT_KEYS.includes(k) && /^\d{2,4}px$/.test(String(x))));
+  return Object.fromEntries(
+    Object.entries(v).filter(([k, x]) => LAYOUT_KEYS.includes(k) && /^\d{2,4}px$/.test(String(x))),
+  );
 }
 
 function isLoginExpired(e) {
-  return !!e && (e.code === 'LOGIN_EXPIRED' || /login has expired|refresh token (was )?(corrupted|expired|invalid)|invalid refresh token|NotAuthenticated/i.test(String(e.message || e)));
+  return (
+    !!e &&
+    (e.code === 'LOGIN_EXPIRED' ||
+      /login has expired|refresh token (was )?(corrupted|expired|invalid)|invalid refresh token|NotAuthenticated/i.test(
+        String(e.message || e),
+      ))
+  );
 }
 
 function createHost(platform, factories = {}) {
@@ -62,35 +70,58 @@ function createHost(platform, factories = {}) {
     login: factories.runLogin || runLogin,
     fix: factories.runFix || runFix,
   };
-  const session = { project: null, client: null, sourceName: null, sourceAuth: null, orgHosts: [], abort: null, planned: null, plannedFor: null, running: null };
+  const session = {
+    project: null,
+    client: null,
+    sourceName: null,
+    sourceAuth: null,
+    orgHosts: [],
+    abort: null,
+    planned: null,
+    plannedFor: null,
+    running: null,
+  };
   let pendingConflict = null;
 
   // While a preview or sync runs, nothing that changes its inputs is allowed (project, connection,
   // profiles), and only one run at a time. The UI locks the same controls; this is the backstop.
   function notWhileRunning() {
-    if (session.running) throw new Error(`A ${session.running === 'plan' ? 'preview' : 'sync'} is running. Wait for it to finish or click Cancel.`);
+    if (session.running)
+      throw new Error(
+        `A ${session.running === 'plan' ? 'preview' : 'sync'} is running. Wait for it to finish or click Cancel.`,
+      );
   }
   async function exclusive(kind, clients, fn) {
     notWhileRunning();
     session.running = kind;
     session.abort = new AbortController();
     for (const c of clients) if (c) c.signal = session.abort.signal;
-    try { return await fn(session.abort.signal); } finally {
+    try {
+      return await fn(session.abort.signal);
+    } finally {
       for (const c of clients) if (c) c.signal = null; // the shared client must work again after a cancel
       session.abort = null;
       session.running = null;
     }
   }
 
-  const needProject = () => { if (!session.project) throw new Error('Open a project first.'); return session.project.root; };
+  const needProject = () => {
+    if (!session.project) throw new Error('Open a project first.');
+    return session.project.root;
+  };
   const credKey = (root, ep) => `${root}::${ep}`.toLowerCase();
   // The organization the CLI login belongs to (null when the token doesn't say).
   async function loginOrg() {
     try {
-      const login = session.project.endpoints.find((e) => e.kind === 'login') || session.project.endpoints.find((e) => e.kind === 'cloud') || null;
+      const login =
+        session.project.endpoints.find((e) => e.kind === 'login') ||
+        session.project.endpoints.find((e) => e.kind === 'cloud') ||
+        null;
       const ep = login && resolveEndpoint(session.project.userJson, login.name);
       return ep ? tokenOrg(await cliSessionProvider({ endpoint: ep }).getToken()) : null;
-    } catch { return null; }
+    } catch {
+      return null;
+    }
   }
 
   /**
@@ -100,26 +131,66 @@ function createHost(platform, factories = {}) {
   async function diagnoseNoSites(client, source) {
     const host = client.endpoint || '';
     let contentItems = null;
-    try { const root = await client.getItemWithChildren({ path: '/sitecore/content' }); contentItems = root ? (root.children || []).length : 0; } catch { contentItems = null; }
+    try {
+      const root = await client.getItemWithChildren({ path: '/sitecore/content' });
+      contentItems = root ? (root.children || []).length : 0;
+    } catch {
+      contentItems = null;
+    }
     let org = null;
-    try { if (client.tokenProvider && client.tokenProvider.mode !== 'automation') org = tokenOrg(await client.tokenProvider.getToken()); } catch { org = null; }
+    try {
+      if (client.tokenProvider && client.tokenProvider.mode !== 'automation')
+        org = tokenOrg(await client.tokenProvider.getToken());
+    } catch {
+      org = null;
+    }
     const mismatch = orgMismatch(host, { orgHosts: session.orgHosts, org });
     const root = session.project.root;
-    const login = loginCommand(root); const logout = logoutCommand(root);
+    const login = loginCommand(root);
+    const logout = logoutCommand(root);
     const envKey = hostOrgKey(host);
     const loggedIn = org && org.name ? `You're logged in to ${org.name}` : "You're logged in to another organization";
-    let title; let detail; let canSwitch = true;
-    if (mismatch) { title = `No sites visible in ${source}`; detail = `${loggedIn}; ${source} belongs to a different one.`; }
-    else if (contentItems > 0) { title = `${source} has no sites`; detail = 'Browse the content tree below instead.'; canSwitch = false; }
-    else { title = `No content visible in ${source}`; detail = `${loggedIn === "You're logged in to another organization" ? 'Your login may be for another organization' : `${loggedIn}. It may not own ${source}`}, or you have no access.`; }
+    let title;
+    let detail;
+    let canSwitch = true;
+    if (mismatch) {
+      title = `No sites visible in ${source}`;
+      detail = `${loggedIn}; ${source} belongs to a different one.`;
+    } else if (contentItems > 0) {
+      title = `${source} has no sites`;
+      detail = 'Browse the content tree below instead.';
+      canSwitch = false;
+    } else {
+      title = `No content visible in ${source}`;
+      detail = `${loggedIn === "You're logged in to another organization" ? 'Your login may be for another organization' : `${loggedIn}. It may not own ${source}`}, or you have no access.`;
+    }
     const fix = canSwitch ? `Log in again and pick the organization that owns ${source}.` : '';
     const message = `${title}. ${detail}`;
-    return { kind: 'no-sites', mismatch, org, envKey, contentItems, title, detail, message, fix, canSwitch, loginCommand: login, logoutCommand: logout };
+    return {
+      kind: 'no-sites',
+      mismatch,
+      org,
+      envKey,
+      contentItems,
+      title,
+      detail,
+      message,
+      fix,
+      canSwitch,
+      loginCommand: login,
+      logoutCommand: logout,
+    };
   }
 
   async function checkLocalReady(target) {
     if (!make.preflight || isCloudTarget(session.project, target)) return;
-    const problems = await make.preflight({ project: session.project, target, fetchLocal: platform.fetchLocal || fetch, checkCli: true, dotnet: platform.dotnet });
+    const problems = await make.preflight({
+      project: session.project,
+      target,
+      fetchLocal: platform.fetchLocal || fetch,
+      checkCli: true,
+      dotnet: platform.dotnet,
+    });
     if (problems.length) throw preflightError(problems);
   }
 
@@ -128,11 +199,25 @@ function createHost(platform, factories = {}) {
   // part of the local CM in planning: items it already has with the same ID are left out.
   const targetClientFor = (target) => {
     if (!isCloudTarget(session.project, target)) return localClientFor(target);
-    try { return make.source(session.project, target, { mode: 'cli' }); } catch { return null; }
+    try {
+      return make.source(session.project, target, { mode: 'cli' });
+    } catch {
+      return null;
+    }
   };
-  const cliLog = (line, kind) => platform.send('sync:event', { type: 'log', level: kind === 'err' ? 'warn' : kind === 'cmd' ? 'cmd' : 'info', message: line, at: new Date().toISOString() });
+  const cliLog = (line, kind) =>
+    platform.send('sync:event', {
+      type: 'log',
+      level: kind === 'err' ? 'warn' : kind === 'cmd' ? 'cmd' : 'info',
+      message: line,
+      at: new Date().toISOString(),
+    });
 
-  function takeRestored() { const r = session.restoredEndpoints || []; session.restoredEndpoints = []; return r; }
+  function takeRestored() {
+    const r = session.restoredEndpoints || [];
+    session.restoredEndpoints = [];
+    return r;
+  }
   function projectInfo() {
     const p = session.project;
     const legacy = migrateLegacy(p.root); // older versions wrote <project>/.devsync
@@ -142,7 +227,12 @@ function createHost(platform, factories = {}) {
       loginCommand: loginCommand(p.root),
       loginId: loginId(p),
       restoredEndpoints: takeRestored(),
-      root: p.root, endpoints: p.endpoints.map((e) => (e.kind === 'cloud' ? { ...e, looksProd: looksLikeProduction(e.name, e.host) } : e)), hasUserJson: p.hasUserJson, hasToolManifest: p.hasToolManifest,
+      root: p.root,
+      endpoints: p.endpoints.map((e) =>
+        e.kind === 'cloud' ? { ...e, looksProd: looksLikeProduction(e.name, e.host) } : e,
+      ),
+      hasUserJson: p.hasUserJson,
+      hasToolManifest: p.hasToolManifest,
       profiles: listProfiles(p.root).map((pr) => ({ ...pr, lastSyncAt: getLastSync(p.root, pr.name) })),
     };
   }
@@ -150,8 +240,13 @@ function createHost(platform, factories = {}) {
   // them back (see userJsonGuard.js). The names restored are reported to the UI once.
   function load(root) {
     let g = { restored: [] };
-    try { g = guardUserJson(root); } catch { /* user.json unreadable: loadProject reports it */ }
-    if (g.restored.length) session.restoredEndpoints = [...new Set([...(session.restoredEndpoints || []), ...g.restored])];
+    try {
+      g = guardUserJson(root);
+    } catch {
+      /* user.json unreadable: loadProject reports it */
+    }
+    if (g.restored.length)
+      session.restoredEndpoints = [...new Set([...(session.restoredEndpoints || []), ...g.restored])];
     return loadProject(root);
   }
   // Who is logged in (stable across token refreshes): the UI reconnects when this changes.
@@ -163,11 +258,15 @@ function createHost(platform, factories = {}) {
       const c = decodeClaims(uj[key].accessToken);
       const org = Object.keys(c).find((k) => /org(anization)?_?id$/i.test(k));
       return c.sub ? `${c.sub}|${org ? c[org] : ''}` : null;
-    } catch { return null; }
+    } catch {
+      return null;
+    }
   }
   function openProject(root) {
     session.project = load(root);
-    session.client = null; session.sourceName = null; session.planned = null;
+    session.client = null;
+    session.sourceName = null;
+    session.planned = null;
     platform.settings.set({ lastProject: session.project.root });
     return projectInfo();
   }
@@ -194,14 +293,29 @@ function createHost(platform, factories = {}) {
       if (!root) return null;
       return openProject(root);
     },
-    'project:open': async ({ root }) => { notWhileRunning(); return openProject(root); },
-    'project:reload': async () => { notWhileRunning(); session.project = load(needProject()); return projectInfo(); },
-    'project:removeLegacy': async () => { notWhileRunning(); removeLegacy(needProject()); return true; },
+    'project:open': async ({ root }) => {
+      notWhileRunning();
+      return openProject(root);
+    },
+    'project:reload': async () => {
+      notWhileRunning();
+      session.project = load(needProject());
+      return projectInfo();
+    },
+    'project:removeLegacy': async () => {
+      notWhileRunning();
+      removeLegacy(needProject());
+      return true;
+    },
 
     'creds:get': async ({ endpoint }) => {
       const raw = await platform.secrets.get(credKey(needProject(), endpoint));
       if (!raw) return null;
-      try { return JSON.parse(raw); } catch { return null; }
+      try {
+        return JSON.parse(raw);
+      } catch {
+        return null;
+      }
     },
 
     'source:connect': async ({ source, auth = { mode: 'cli' }, remember }) => {
@@ -215,7 +329,10 @@ function createHost(platform, factories = {}) {
         session.sourceName = source;
         session.sourceAuth = auth;
         if (auth.mode === 'automation' && remember) {
-          await platform.secrets.set(credKey(session.project.root, source), JSON.stringify({ clientId: auth.clientId, clientSecret: auth.clientSecret }));
+          await platform.secrets.set(
+            credKey(session.project.root, source),
+            JSON.stringify({ clientId: auth.clientId, clientSecret: auth.clientSecret }),
+          );
         }
         const diagnosis = sites.length ? null : await diagnoseNoSites(client, source);
         return { sites, endpoint: client.endpoint, diagnosis };
@@ -229,10 +346,17 @@ function createHost(platform, factories = {}) {
     'env:projects': async () => {
       const projects = await withLogin(() => listProjects(needProject(), { onLine: cliLog, dotnet: platform.dotnet }));
       session.orgHosts = [];
-      return { projects, org: await loginOrg(), loginCommand: loginCommand(session.project.root), logoutCommand: logoutCommand(session.project.root) };
+      return {
+        projects,
+        org: await loginOrg(),
+        loginCommand: loginCommand(session.project.root),
+        logoutCommand: logoutCommand(session.project.root),
+      };
     },
     'env:list': async ({ projectId }) => {
-      const envs = await withLogin(() => listEnvironments(needProject(), projectId, { onLine: cliLog, dotnet: platform.dotnet }));
+      const envs = await withLogin(() =>
+        listEnvironments(needProject(), projectId, { onLine: cliLog, dotnet: platform.dotnet }),
+      );
       // Hosts known to be in the login's organization, to spot an environment from another one.
       session.orgHosts = [...new Set([...session.orgHosts, ...envs.map((e) => e.host).filter(Boolean)])];
       const current = session.sourceName && session.project.endpoints.find((e) => e.name === session.sourceName);
@@ -244,28 +368,52 @@ function createHost(platform, factories = {}) {
     'login:start': async ({ switchOrg = false } = {}) => {
       const root = needProject();
       const commands = { logout: logoutCommand(root), login: loginCommand(root) };
-      if (session.login) { platform.send('sync:event', { type: 'login', ...session.loginState }); return { ...commands, started: true, running: true }; }
+      if (session.login) {
+        platform.send('sync:event', { type: 'login', ...session.loginState });
+        return { ...commands, started: true, running: true };
+      }
       await detectCloudForm(root, { dotnet: platform.dotnet }).catch(() => null);
       const ac = new AbortController();
       session.login = ac;
-      const emit = (s) => { session.loginState = s; platform.send('sync:event', { type: 'login', ...s, at: new Date().toISOString() }); };
+      const emit = (s) => {
+        session.loginState = s;
+        platform.send('sync:event', { type: 'login', ...s, at: new Date().toISOString() });
+      };
       emit({ state: 'starting' });
-      make.login(root, { switchOrg, dotnet: platform.dotnet, onLine: cliLog, onPrompt: (p) => emit({ state: 'waiting', ...p }), signal: ac.signal })
-        .then(() => { if (session.project && session.project.root === root) session.project = load(root); emit({ state: 'done' }); })
+      make
+        .login(root, {
+          switchOrg,
+          dotnet: platform.dotnet,
+          onLine: cliLog,
+          onPrompt: (p) => emit({ state: 'waiting', ...p }),
+          signal: ac.signal,
+        })
+        .then(() => {
+          if (session.project && session.project.root === root) session.project = load(root);
+          emit({ state: 'done' });
+        })
         .catch((e) => emit(isCancelled(e) ? { state: 'cancelled' } : { state: 'failed', message: e.message }))
-        .finally(() => { if (session.login === ac) session.login = null; });
+        .finally(() => {
+          if (session.login === ac) session.login = null;
+        });
       return { ...commands, started: true };
     },
-    'login:cancel': async () => { if (session.login) session.login.abort(); return true; },
+    'login:cancel': async () => {
+      if (session.login) session.login.abort();
+      return true;
+    },
     // Only Sitecore sign-in pages (the CLI's device-login URL).
     'login:open': async ({ url } = {}) => {
-      if (!/^https:\/\/([a-z0-9-]+\.)*sitecorecloud\.io\//i.test(String(url || ''))) throw new Error('Not a Sitecore sign-in URL.');
+      if (!/^https:\/\/([a-z0-9-]+\.)*sitecorecloud\.io\//i.test(String(url || '')))
+        throw new Error('Not a Sitecore sign-in URL.');
       if (platform.openExternal) await platform.openExternal(url);
       return true;
     },
     'env:connect': async ({ environmentId }) => {
       notWhileRunning();
-      await withLogin(() => connectEnvironment(needProject(), environmentId, { onLine: cliLog, dotnet: platform.dotnet }));
+      await withLogin(() =>
+        connectEnvironment(needProject(), environmentId, { onLine: cliLog, dotnet: platform.dotnet }),
+      );
       session.project = load(session.project.root);
       return projectInfo();
     },
@@ -287,19 +435,34 @@ function createHost(platform, factories = {}) {
       return session.client.searchItems({ rootId: r && r.id, text: t });
     },
 
-    'profiles:save': async ({ profile }) => { notWhileRunning(); saveProfile(needProject(), profile); return projectInfo(); },
-    'profiles:delete': async ({ name }) => { notWhileRunning(); deleteProfile(needProject(), name); return projectInfo(); },
+    'profiles:save': async ({ profile }) => {
+      notWhileRunning();
+      saveProfile(needProject(), profile);
+      return projectInfo();
+    },
+    'profiles:delete': async ({ name }) => {
+      notWhileRunning();
+      deleteProfile(needProject(), name);
+      return projectInfo();
+    },
 
     'sync:plan': async ({ profile, mode, skipLocalCheck = false }) => {
       if (!session.client) throw new Error('Connect to a source environment first.');
-      const send = (message) => platform.send('sync:event', { type: 'log', level: 'info', message, at: new Date().toISOString() });
+      const send = (message) =>
+        platform.send('sync:event', { type: 'log', level: 'info', message, at: new Date().toISOString() });
       const localClient = targetClientFor(profile.target);
       session.planned = null;
       // Before minutes of planning and pulling: is the local CM up and writable? (A dry run only
       // pulls, so it doesn't need the local CM.)
       if (!skipLocalCheck) await checkLocalReady(profile.target);
       return exclusive('plan', [session.client, localClient], async (signal) => {
-        const planned = await planSync(session.client, profile, { mode, projectRoot: session.project.root, log: send, localClient, signal });
+        const planned = await planSync(session.client, profile, {
+          mode,
+          projectRoot: session.project.root,
+          log: send,
+          localClient,
+          signal,
+        });
         session.planned = planned;
         session.plannedFor = JSON.stringify(profile);
         return planned;
@@ -308,49 +471,70 @@ function createHost(platform, factories = {}) {
 
     // Conflict decisions: the engine asks, the UI answers through 'sync:resolve'.
     'sync:resolve': async ({ decision, remember }) => {
-      if (pendingConflict) { const r = pendingConflict; pendingConflict = null; r({ decision, remember }); }
+      if (pendingConflict) {
+        const r = pendingConflict;
+        pendingConflict = null;
+        r({ decision, remember });
+      }
       return true;
     },
 
     'sync:run': async ({ profile, dryRun, confirm, targetAuth, remember }) => {
       notWhileRunning();
-      if (!session.planned || session.plannedFor !== JSON.stringify(profile)) throw new Error('Settings changed since the preview. Click "Preview plan" again before syncing.');
+      if (!session.planned || session.plannedFor !== JSON.stringify(profile))
+        throw new Error('Settings changed since the preview. Click "Preview plan" again before syncing.');
       if (isCloudTarget(session.project, profile.target)) {
         // Writing to a cloud environment: only with the target named back as confirmation.
         if (dryRun) throw new Error('Dry run is for local syncs. Use "Preview first" to see what would be copied.');
         if (confirm !== profile.target) throw new Error(`Copying to "${profile.target}" needs your confirmation.`);
         if (profile.source === profile.target) throw new Error('The source and target are the same environment.');
         if (targetAuth && targetAuth.mode === 'automation' && remember) {
-          await platform.secrets.set(credKey(session.project.root, profile.target), JSON.stringify({ clientId: targetAuth.clientId, clientSecret: targetAuth.clientSecret }));
+          await platform.secrets.set(
+            credKey(session.project.root, profile.target),
+            JSON.stringify({ clientId: targetAuth.clientId, clientSecret: targetAuth.clientSecret }),
+          );
         }
         const planned = session.planned;
-        return exclusive('sync', [session.client], (signal) => make.copy(session.project, profile, planned, {
-          client: session.client, sourceAuth: session.sourceAuth, targetAuth, signal,
-          fetchImpl: platform.fetchCloud || fetch,
-          onEvent: (e) => platform.send('sync:event', e),
-        }).then((r) => ({ ...r, pulled: r.copied, copy: true })));
+        return exclusive('sync', [session.client], (signal) =>
+          make
+            .copy(session.project, profile, planned, {
+              client: session.client,
+              sourceAuth: session.sourceAuth,
+              targetAuth,
+              signal,
+              fetchImpl: platform.fetchCloud || fetch,
+              onEvent: (e) => platform.send('sync:event', e),
+            })
+            .then((r) => ({ ...r, pulled: r.copied, copy: true })),
+        );
       }
       if (!dryRun) await checkLocalReady(profile.target); // the plan may be old: Docker can stop in between
       const localClient = localClientFor(profile.target);
-      return exclusive('sync', [session.client, localClient], (signal) => executeSync(session.project, profile, session.planned, {
-        client: session.client,
-        localClient,
-        dotnet: platform.dotnet,
-        fetchLocal: platform.fetchLocal,
-        skipPush: !!dryRun, signal,
-        onConflicts: (conflicts) => new Promise((resolve) => {
-          pendingConflict = (answer) => {
-            // "Remember" stores the choice on the saved profile, so next time it isn't asked.
-            if (answer.remember && ['replace', 'skip'].includes(answer.decision)) {
-              const saved = listProfiles(session.project.root).find((p) => p.name === profile.name);
-              if (saved) saveProfile(session.project.root, { ...saved, onConflict: answer.decision });
-            }
-            resolve(answer);
-          };
-          platform.send('sync:conflicts', conflicts);
+      return exclusive('sync', [session.client, localClient], (signal) =>
+        executeSync(session.project, profile, session.planned, {
+          client: session.client,
+          localClient,
+          dotnet: platform.dotnet,
+          fetchLocal: platform.fetchLocal,
+          skipPush: !!dryRun,
+          signal,
+          onConflicts: (conflicts) =>
+            new Promise((resolve) => {
+              pendingConflict = (answer) => {
+                // "Remember" stores the choice on the saved profile, so next time it isn't asked.
+                if (answer.remember && ['replace', 'skip'].includes(answer.decision)) {
+                  const saved = listProfiles(session.project.root).find((p) => p.name === profile.name);
+                  if (saved) saveProfile(session.project.root, { ...saved, onConflict: answer.decision });
+                }
+                resolve(answer);
+              };
+              platform.send('sync:conflicts', conflicts);
+            }),
+          onEvent: (e) => platform.send('sync:event', e),
+        }).finally(() => {
+          pendingConflict = null;
         }),
-        onEvent: (e) => platform.send('sync:event', e),
-      }).finally(() => { pendingConflict = null; }));
+      );
     },
 
     'sync:cancel': async () => cancel(),
@@ -359,7 +543,15 @@ function createHost(platform, factories = {}) {
     'preflight:run': async ({ target } = {}) => {
       needProject();
       if (!make.preflight || !target || isCloudTarget(session.project, target)) return { problems: [] };
-      return { problems: await make.preflight({ project: session.project, target, fetchLocal: platform.fetchLocal || fetch, checkCli: true, dotnet: platform.dotnet }) };
+      return {
+        problems: await make.preflight({
+          project: session.project,
+          target,
+          fetchLocal: platform.fetchLocal || fetch,
+          checkCli: true,
+          dotnet: platform.dotnet,
+        }),
+      };
     },
 
     // "Check setup": read-only, so it may run next to a sync.
@@ -370,8 +562,19 @@ function createHost(platform, factories = {}) {
       const locals = project.endpoints.filter((e) => e.kind === 'local');
       const tgt = (locals.find((e) => e.name === target) || locals[0] || {}).name;
       let localClient = null;
-      try { localClient = tgt ? localClientFor(tgt) : null; } catch { localClient = null; }
-      return make.doctor({ project, source: source || session.sourceName, target: tgt, dotnet: platform.dotnet, fetchLocal: platform.fetchLocal || fetch, localClient });
+      try {
+        localClient = tgt ? localClientFor(tgt) : null;
+      } catch {
+        localClient = null;
+      }
+      return make.doctor({
+        project,
+        source: source || session.sourceName,
+        target: tgt,
+        dotnet: platform.dotnet,
+        fetchLocal: platform.fetchLocal || fetch,
+        localClient,
+      });
     },
     // One-click fixes from Check setup and the problem banner. One at a time; progress arrives as
     // 'fix' events and the commands' output in the log.
@@ -382,13 +585,20 @@ function createHost(platform, factories = {}) {
       const project = session.project;
       const locals = project.endpoints.filter((e) => e.kind === 'local');
       const local = locals.find((e) => e.name === target) || locals[0] || null;
-      const emit = (state, message) => platform.send('sync:event', { type: 'fix', id, state, message, at: new Date().toISOString() });
+      const emit = (state, message) =>
+        platform.send('sync:event', { type: 'fix', id, state, message, at: new Date().toISOString() });
       session.fixing = new AbortController();
       emit('running', '');
       try {
         const r = await make.fix(id, {
-          root, dotnet: platform.dotnet, localHost: local ? local.host : null, localName: local ? local.name : 'local',
-          fetchLocal: platform.fetchLocal || fetch, onLine: cliLog, onProgress: (m) => emit('running', m), signal: session.fixing.signal,
+          root,
+          dotnet: platform.dotnet,
+          localHost: local ? local.host : null,
+          localName: local ? local.name : 'local',
+          fetchLocal: platform.fetchLocal || fetch,
+          onLine: cliLog,
+          onProgress: (m) => emit('running', m),
+          signal: session.fixing.signal,
         });
         session.project = load(root); // a fix can change user.json or the tool manifest
         emit('done', r.message);
@@ -396,10 +606,18 @@ function createHost(platform, factories = {}) {
       } catch (e) {
         emit('failed', e.message);
         throw e;
-      } finally { session.fixing = null; }
+      } finally {
+        session.fixing = null;
+      }
     },
-    'doctor:cancelFix': async () => { if (session.fixing) session.fixing.abort(); return true; },
-    'shell:open': async () => { await platform.openPath(projectDataDir(needProject())); return true; },
+    'doctor:cancelFix': async () => {
+      if (session.fixing) session.fixing.abort();
+      return true;
+    },
+    'shell:open': async () => {
+      await platform.openPath(projectDataDir(needProject()));
+      return true;
+    },
     'report:save': async ({ report }) => {
       const stamp = String(report.at).slice(0, 16).replace(/[:T]/g, '-');
       const file = await platform.saveReportPath(`devsync-report-${stamp}.html`);
@@ -411,14 +629,21 @@ function createHost(platform, factories = {}) {
   };
 
   async function withLogin(fn) {
-    try { return await fn(); } catch (e) {
-      if (isLoginExpired(e) && platform.onLoginExpired && session.project) platform.onLoginExpired(session.project.root, e);
+    try {
+      return await fn();
+    } catch (e) {
+      if (isLoginExpired(e) && platform.onLoginExpired && session.project)
+        platform.onLoginExpired(session.project.root, e);
       throw e;
     }
   }
 
   function cancel() {
-    if (pendingConflict) { const r = pendingConflict; pendingConflict = null; r({ decision: 'cancel' }); }
+    if (pendingConflict) {
+      const r = pendingConflict;
+      pendingConflict = null;
+      r({ decision: 'cancel' });
+    }
     if (session.abort) session.abort.abort();
     return !!session.running;
   }
@@ -427,8 +652,16 @@ function createHost(platform, factories = {}) {
   async function handle(channel, arg) {
     const fn = handlers[channel];
     if (!fn) return { ok: false, error: `Unknown request "${channel}".` };
-    try { return { ok: true, data: await fn(arg || {}) }; } catch (err) {
-      return { ok: false, error: err.message, cancelled: !!err.cancelled, report: err.report || null, code: err.code || null };
+    try {
+      return { ok: true, data: await fn(arg || {}) };
+    } catch (err) {
+      return {
+        ok: false,
+        error: err.message,
+        cancelled: !!err.cancelled,
+        report: err.report || null,
+        code: err.code || null,
+      };
     }
   }
 

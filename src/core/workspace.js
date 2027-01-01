@@ -30,10 +30,16 @@ function prepareWorkspace(project, moduleJson, { sourceName, dirName = 'workspac
   fs.mkdirSync(path.join(ws, '.sitecore'), { recursive: true });
   // Same CLI tool version and plugin feeds as the project.
   const manifest = path.join(project.root, '.config', 'dotnet-tools.json');
-  if (fs.existsSync(manifest)) { fs.mkdirSync(path.join(ws, '.config'), { recursive: true }); fs.copyFileSync(manifest, path.join(ws, '.config', 'dotnet-tools.json')); }
+  if (fs.existsSync(manifest)) {
+    fs.mkdirSync(path.join(ws, '.config'), { recursive: true });
+    fs.copyFileSync(manifest, path.join(ws, '.config', 'dotnet-tools.json'));
+  }
   for (const n of ['nuget.config', 'NuGet.Config', 'NuGet.config']) {
     const f = path.join(project.root, n);
-    if (fs.existsSync(f)) { fs.copyFileSync(f, path.join(ws, 'nuget.config')); break; }
+    if (fs.existsSync(f)) {
+      fs.copyFileSync(f, path.join(ws, 'nuget.config'));
+      break;
+    }
   }
 
   const sj = project.sitecoreJson;
@@ -45,7 +51,11 @@ function prepareWorkspace(project, moduleJson, { sourceName, dirName = 'workspac
   // Progressive metadata pull (CLI 6.0.23+): many small metadata requests instead of one that can
   // time out on big syncs. On after a sync timed out (remembered per project), unless the repo's
   // own sitecore.json decides.
-  if (sitecoreJson.serialization.progressiveMetadataPull === undefined && getPref(project.root, 'progressiveMetadataPull') && cliSupportsProgressive(project.root) !== false) {
+  if (
+    sitecoreJson.serialization.progressiveMetadataPull === undefined &&
+    getPref(project.root, 'progressiveMetadataPull') &&
+    cliSupportsProgressive(project.root) !== false
+  ) {
     sitecoreJson.serialization.progressiveMetadataPull = true;
   }
   if (sj.settings) sitecoreJson.settings = sj.settings;
@@ -58,7 +68,8 @@ function prepareWorkspace(project, moduleJson, { sourceName, dirName = 'workspac
   // user.json stays read-only, and DevSync never runs push against the source (see executeSync).
   if (project.hasUserJson) {
     const copy = JSON.parse(fs.readFileSync(project.userJsonPath, 'utf8').replace(/^\uFEFF/, ''));
-    const key = sourceName && Object.keys(copy.endpoints || {}).find((k) => k.toLowerCase() === sourceName.toLowerCase());
+    const key =
+      sourceName && Object.keys(copy.endpoints || {}).find((k) => k.toLowerCase() === sourceName.toLowerCase());
     if (key) copy.endpoints[key].allowWrite = true;
     fs.writeFileSync(path.join(ws, '.sitecore', 'user.json'), JSON.stringify(copy, null, 2));
   }
@@ -73,11 +84,25 @@ function prepareWorkspace(project, moduleJson, { sourceName, dirName = 'workspac
 
 /** Refuse any run whose push target isn't a local CM. This is DevSync's core promise. */
 /** Per-project DevSync settings kept with its data (not in the repo). */
-function prefsFile(root) { return path.join(projectDataDir(root), 'sync-settings.json'); }
-function getPref(root, key) { try { return JSON.parse(fs.readFileSync(prefsFile(root), 'utf8'))[key]; } catch { return undefined; } }
+function prefsFile(root) {
+  return path.join(projectDataDir(root), 'sync-settings.json');
+}
+function getPref(root, key) {
+  try {
+    return JSON.parse(fs.readFileSync(prefsFile(root), 'utf8'))[key];
+  } catch {
+    return undefined;
+  }
+}
 function setPref(root, key, value) {
-  let d = {}; try { d = JSON.parse(fs.readFileSync(prefsFile(root), 'utf8')); } catch { /* new */ }
-  d[key] = value; fs.writeFileSync(prefsFile(root), JSON.stringify(d, null, 2));
+  let d = {};
+  try {
+    d = JSON.parse(fs.readFileSync(prefsFile(root), 'utf8'));
+  } catch {
+    /* new */
+  }
+  d[key] = value;
+  fs.writeFileSync(prefsFile(root), JSON.stringify(d, null, 2));
 }
 
 /** The Sitecore CLI version in the project's tool manifest, e.g. "6.0.23" (null if unknown). */
@@ -86,15 +111,25 @@ function cliVersion(root) {
     const m = JSON.parse(fs.readFileSync(path.join(root, '.config', 'dotnet-tools.json'), 'utf8'));
     const t = Object.entries(m.tools || {}).find(([k]) => k.toLowerCase() === 'sitecore.cli');
     return t ? String(t[1].version || '') || null : null;
-  } catch { return null; }
+  } catch {
+    return null;
+  }
 }
 function versionAtLeast(v, min) {
-  const a = String(v).split(/[.-]/).map((x) => parseInt(x, 10) || 0); const b = min.split('.').map(Number);
-  for (let i = 0; i < b.length; i++) { if ((a[i] || 0) !== b[i]) return (a[i] || 0) > b[i]; }
+  const a = String(v)
+    .split(/[.-]/)
+    .map((x) => parseInt(x, 10) || 0);
+  const b = min.split('.').map(Number);
+  for (let i = 0; i < b.length; i++) {
+    if ((a[i] || 0) !== b[i]) return (a[i] || 0) > b[i];
+  }
   return true;
 }
 /** true / false, or null when the version is unknown. */
-function cliSupportsProgressive(root) { const v = cliVersion(root); return v ? versionAtLeast(v, '6.0.23') : null; }
+function cliSupportsProgressive(root) {
+  const v = cliVersion(root);
+  return v ? versionAtLeast(v, '6.0.23') : null;
+}
 
 /** Change one serialization setting in a prepared workspace's sitecore.json. */
 function setWorkspaceSerialization(ws, key, value) {
@@ -104,19 +139,27 @@ function setWorkspaceSerialization(ws, key, value) {
   fs.writeFileSync(f, JSON.stringify(j, null, 2));
 }
 function workspaceSerialization(ws, key) {
-  try { return (JSON.parse(fs.readFileSync(path.join(ws.dir || ws, 'sitecore.json'), 'utf8')).serialization || {})[key]; } catch { return undefined; }
+  try {
+    return (JSON.parse(fs.readFileSync(path.join(ws.dir || ws, 'sitecore.json'), 'utf8')).serialization || {})[key];
+  } catch {
+    return undefined;
+  }
 }
 
 function assertSafeTargets(project, sourceName, targetName, { allowRemoteTarget = false } = {}) {
   if (!sourceName || !targetName) throw new Error('Choose both a source (cloud) and a target (local) environment.');
-  if (sourceName.toLowerCase() === targetName.toLowerCase()) throw new Error('Source and target must be different environments.');
+  if (sourceName.toLowerCase() === targetName.toLowerCase())
+    throw new Error('Source and target must be different environments.');
   const target = resolveEndpoint(project.userJson, targetName);
   const source = resolveEndpoint(project.userJson, sourceName);
   if (!source || !source.host) throw new Error(`Source endpoint "${sourceName}" not found in .sitecore/user.json.`);
-  if (isLoginEndpoint(source.name, getEndpoint(project.userJson, sourceName))) throw new Error(`"${sourceName}" is the Sitecore Cloud login endpoint, not an environment.`);
+  if (isLoginEndpoint(source.name, getEndpoint(project.userJson, sourceName)))
+    throw new Error(`"${sourceName}" is the Sitecore Cloud login endpoint, not an environment.`);
   if (!target || !target.host) throw new Error(`Target endpoint "${targetName}" not found in .sitecore/user.json.`);
   if (!allowRemoteTarget && !isLocalHost(target.host)) {
-    throw new Error(`Target "${targetName}" (${target.host}) is not a local CM. DevSync only pushes to localhost or *.localhost hosts.`);
+    throw new Error(
+      `Target "${targetName}" (${target.host}) is not a local CM. DevSync only pushes to localhost or *.localhost hosts.`,
+    );
   }
   return { source, target };
 }
@@ -129,10 +172,27 @@ async function runCli(args, opts = {}) {
   const seen = [];
   const onLine = opts.onLine || (() => {});
   try {
-    return await runCliOnce(args, { ...opts, onLine: (l, k) => { seen.push(l); onLine(l, k); } });
+    return await runCliOnce(args, {
+      ...opts,
+      onLine: (l, k) => {
+        seen.push(l);
+        onLine(l, k);
+      },
+    });
   } catch (e) {
-    if (e.cancelled || e.idle || args[0] !== 'sitecore' || !/dotnet tool restore|is not restored|Could not execute because the specified command or file was not found/i.test(seen.join('\n'))) throw e;
-    onLine('The Sitecore CLI is not restored in the DevSync workspace yet. Running "dotnet tool restore" once…', 'info');
+    if (
+      e.cancelled ||
+      e.idle ||
+      args[0] !== 'sitecore' ||
+      !/dotnet tool restore|is not restored|Could not execute because the specified command or file was not found/i.test(
+        seen.join('\n'),
+      )
+    )
+      throw e;
+    onLine(
+      'The Sitecore CLI is not restored in the DevSync workspace yet. Running "dotnet tool restore" once…',
+      'info',
+    );
     await runCliOnce(['tool', 'restore'], opts);
     return runCliOnce(args, opts);
   }
@@ -142,10 +202,24 @@ async function runCli(args, opts = {}) {
 function killTree(child) {
   if (!child || child.exitCode !== null || child.killed) return;
   if (process.platform === 'win32') {
-    try { spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }); } catch { child.kill(); }
+    try {
+      spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+    } catch {
+      child.kill();
+    }
   } else {
-    try { child.kill('SIGTERM'); } catch { /* already gone */ }
-    setTimeout(() => { try { if (child.exitCode === null) child.kill('SIGKILL'); } catch { /* gone */ } }, 3000).unref();
+    try {
+      child.kill('SIGTERM');
+    } catch {
+      /* already gone */
+    }
+    setTimeout(() => {
+      try {
+        if (child.exitCode === null) child.kill('SIGKILL');
+      } catch {
+        /* gone */
+      }
+    }, 3000).unref();
   }
 }
 
@@ -158,7 +232,18 @@ function killTree(child) {
  */
 const CLI_MAX_IDLE_MS = Number(process.env.DEVSYNC_CLI_MAX_IDLE_MS) || 45 * 60 * 1000;
 
-function runCliOnce(args, { cwd, dotnet = process.env.DEVSYNC_DOTNET || 'dotnet', onLine = () => {}, signal, idleMs = CLI_IDLE_MS, maxIdleMs = CLI_MAX_IDLE_MS, probe = null } = {}) {
+function runCliOnce(
+  args,
+  {
+    cwd,
+    dotnet = process.env.DEVSYNC_DOTNET || 'dotnet',
+    onLine = () => {},
+    signal,
+    idleMs = CLI_IDLE_MS,
+    maxIdleMs = CLI_MAX_IDLE_MS,
+    probe = null,
+  } = {},
+) {
   return new Promise((resolve, reject) => {
     if (signal && signal.aborted) return reject(new CancelledError());
     onLine(`> ${dotnet} ${args.join(' ')}`, 'cmd');
@@ -173,7 +258,13 @@ function runCliOnce(args, { cwd, dotnet = process.env.DEVSYNC_DOTNET || 'dotnet'
     });
     let settled = false;
     let stop = null; // the error to report once the process is gone
-    const finish = (fn, v) => { if (settled) return; settled = true; clearInterval(watch); if (signal) signal.removeEventListener('abort', onAbort); fn(v); };
+    const finish = (fn, v) => {
+      if (settled) return;
+      settled = true;
+      clearInterval(watch);
+      if (signal) signal.removeEventListener('abort', onAbort);
+      fn(v);
+    };
     let lastOutput = Date.now();
     let silentSince = Date.now();
     let probing = false;
@@ -186,24 +277,38 @@ function runCliOnce(args, { cwd, dotnet = process.env.DEVSYNC_DOTNET || 'dotnet'
       killTree(child);
       setTimeout(() => finish(reject, err), 5000).unref(); // in case "close" never comes
     };
-    const watch = setInterval(async () => {
-      if (probing || settled || stop || Date.now() - lastOutput < idleMs) return;
-      const silent = Date.now() - silentSince;
-      if (probe && silent < maxIdleMs) {
-        probing = true;
-        let alive = false;
-        try { alive = await probe.check(); } catch { alive = false; }
-        probing = false;
-        if (settled || stop) return;
-        if (alive) {
-          lastOutput = Date.now(); // keep waiting, and check again after another idle period
-          onLine(`DevSync: no output from ${name} for ${mins(silent)} minute(s), but ${probe.label} still answers, so it is still working. Waiting (stops after ${mins(maxIdleMs)} minutes of silence).`, 'info');
-          return;
+    const watch = setInterval(
+      async () => {
+        if (probing || settled || stop || Date.now() - lastOutput < idleMs) return;
+        const silent = Date.now() - silentSince;
+        if (probe && silent < maxIdleMs) {
+          probing = true;
+          let alive = false;
+          try {
+            alive = await probe.check();
+          } catch {
+            alive = false;
+          }
+          probing = false;
+          if (settled || stop) return;
+          if (alive) {
+            lastOutput = Date.now(); // keep waiting, and check again after another idle period
+            onLine(
+              `DevSync: no output from ${name} for ${mins(silent)} minute(s), but ${probe.label} still answers, so it is still working. Waiting (stops after ${mins(maxIdleMs)} minutes of silence).`,
+              'info',
+            );
+            return;
+          }
+          return stopWith(
+            `${probe.label[0].toUpperCase()}${probe.label.slice(1)} stopped answering while ${name} was running (no output for ${mins(silent)} minute(s)), so it was stopped.${/local CM/.test(probe.label) ? ' Check that Docker and your containers are still running (./up.ps1), then sync again.' : ` Check your internet connection or VPN, and that your Sitecore CLI login is still valid (${loginCommand(cwd)}).`}`,
+          );
         }
-        return stopWith(`${probe.label[0].toUpperCase()}${probe.label.slice(1)} stopped answering while ${name} was running (no output for ${mins(silent)} minute(s)), so it was stopped.${/local CM/.test(probe.label) ? ' Check that Docker and your containers are still running (./up.ps1), then sync again.' : ` Check your internet connection or VPN, and that your Sitecore CLI login is still valid (${loginCommand(cwd)}).`}`);
-      }
-      return stopWith(`${name} printed nothing for ${mins(silent)} minute(s) and was stopped. Check that the local CM and the cloud environment are reachable, and that your Sitecore CLI login is still valid (${loginCommand(cwd)}).`);
-    }, Math.min(5000, idleMs));
+        return stopWith(
+          `${name} printed nothing for ${mins(silent)} minute(s) and was stopped. Check that the local CM and the cloud environment are reachable, and that your Sitecore CLI login is still valid (${loginCommand(cwd)}).`,
+        );
+      },
+      Math.min(5000, idleMs),
+    );
     const onAbort = () => {
       stop = new CancelledError();
       killTree(child);
@@ -213,7 +318,8 @@ function runCliOnce(args, { cwd, dotnet = process.env.DEVSYNC_DOTNET || 'dotnet'
     const pipe = (stream, kind) => {
       let buf = '';
       stream.on('data', (d) => {
-        lastOutput = Date.now(); silentSince = lastOutput;
+        lastOutput = Date.now();
+        silentSince = lastOutput;
         buf += d.toString();
         const parts = buf.split(/\r?\n/);
         buf = parts.pop();
@@ -223,7 +329,15 @@ function runCliOnce(args, { cwd, dotnet = process.env.DEVSYNC_DOTNET || 'dotnet'
     };
     pipe(child.stdout, 'out');
     pipe(child.stderr, 'err');
-    child.on('error', (e) => finish(reject, stop || new Error(`Could not start "${dotnet}": ${e.message}. Is the .NET SDK installed and the Sitecore CLI restored (dotnet tool restore)?`)));
+    child.on('error', (e) =>
+      finish(
+        reject,
+        stop ||
+          new Error(
+            `Could not start "${dotnet}": ${e.message}. Is the .NET SDK installed and the Sitecore CLI restored (dotnet tool restore)?`,
+          ),
+      ),
+    );
     child.on('close', (code) => {
       if (stop) return finish(reject, stop);
       if (code === 0) return finish(resolve);
@@ -240,14 +354,17 @@ function runCliOnce(args, { cwd, dotnet = process.env.DEVSYNC_DOTNET || 'dotnet'
 function syncTokensBack(project, ws) {
   const wsUser = path.join(ws.dir, '.sitecore', 'user.json');
   if (!project.hasUserJson || !fs.existsSync(wsUser)) return false;
-  const original = JSON.parse(fs.readFileSync(project.userJsonPath, 'utf8').replace(/^﻿/, ''));
-  const updated = JSON.parse(fs.readFileSync(wsUser, 'utf8').replace(/^﻿/, ''));
+  const original = JSON.parse(fs.readFileSync(project.userJsonPath, 'utf8').replace(/^\uFEFF/, ''));
+  const updated = JSON.parse(fs.readFileSync(wsUser, 'utf8').replace(/^\uFEFF/, ''));
   let changed = false;
   for (const [name, ep] of Object.entries(updated.endpoints || {})) {
     const target = original.endpoints && original.endpoints[name];
     if (!target) continue;
     for (const [k, v] of Object.entries(ep)) {
-      if (TOKEN_KEY.test(k) && JSON.stringify(target[k]) !== JSON.stringify(v)) { target[k] = v; changed = true; }
+      if (TOKEN_KEY.test(k) && JSON.stringify(target[k]) !== JSON.stringify(v)) {
+        target[k] = v;
+        changed = true;
+      }
     }
   }
   if (changed) {
@@ -272,7 +389,10 @@ function pushTokensInto(project, ws) {
     const target = copy.endpoints && copy.endpoints[name];
     if (!target) continue;
     for (const [k, v] of Object.entries(ep)) {
-      if (TOKEN_KEY.test(k) && JSON.stringify(target[k]) !== JSON.stringify(v)) { target[k] = v; changed = true; }
+      if (TOKEN_KEY.test(k) && JSON.stringify(target[k]) !== JSON.stringify(v)) {
+        target[k] = v;
+        changed = true;
+      }
     }
   }
   if (changed) fs.writeFileSync(wsUser, JSON.stringify(copy, null, 2));
@@ -284,11 +404,29 @@ function countYaml(dir) {
   const walk = (d) => {
     if (!fs.existsSync(d)) return;
     for (const e of fs.readdirSync(d, { withFileTypes: true })) {
-      if (e.isDirectory()) walk(path.join(d, e.name)); else if (e.name.endsWith('.yml')) n++;
+      if (e.isDirectory()) walk(path.join(d, e.name));
+      else if (e.name.endsWith('.yml')) n++;
     }
   };
   walk(dir);
   return n;
 }
 
-module.exports = { killTree, runCliOnce, prepareWorkspace, assertSafeTargets, runCli, syncTokensBack, pushTokensInto, countYaml, NAMESPACE, getPref, setPref, cliVersion, cliSupportsProgressive, setWorkspaceSerialization, workspaceSerialization, versionAtLeast };
+module.exports = {
+  killTree,
+  runCliOnce,
+  prepareWorkspace,
+  assertSafeTargets,
+  runCli,
+  syncTokensBack,
+  pushTokensInto,
+  countYaml,
+  NAMESPACE,
+  getPref,
+  setPref,
+  cliVersion,
+  cliSupportsProgressive,
+  setWorkspaceSerialization,
+  workspaceSerialization,
+  versionAtLeast,
+};

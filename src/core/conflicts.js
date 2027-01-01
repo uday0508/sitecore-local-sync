@@ -30,7 +30,10 @@ function readTree(itemsDir) {
     if (!fs.existsSync(d)) return;
     for (const e of fs.readdirSync(d, { withFileTypes: true })) {
       const p = path.join(d, e.name);
-      if (e.isDirectory()) { walk(p); continue; }
+      if (e.isDirectory()) {
+        walk(p);
+        continue;
+      }
       if (!e.name.endsWith('.yml')) continue;
       const text = fs.readFileSync(p, 'utf8');
       const id = /^ID:\s*"?([0-9a-fA-F-]{36})"?/m.exec(text);
@@ -69,12 +72,15 @@ function findConflicts(cloud, local) {
   return top;
 }
 
-function isStrictlyBelow(child, parent) { return normPath(child).startsWith(normPath(parent) + '/'); }
+function isStrictlyBelow(child, parent) {
+  return normPath(child).startsWith(normPath(parent) + '/');
+}
 
 /** Conflicts reported by a failed CLI run: [{ path, ids: [a, b] }]. */
 function collisionsFromOutput(lines) {
   const out = [];
-  const re = /(\/sitecore\/[^\n]*?) \(\{?([0-9a-fA-F-]{36})\}?\) attempted to be cached, but the cache already contained .*? with different ID \{?([0-9a-fA-F-]{36})\}?/i;
+  const re =
+    /(\/sitecore\/[^\n]*?) \(\{?([0-9a-fA-F-]{36})\}?\) attempted to be cached, but the cache already contained .*? with different ID \{?([0-9a-fA-F-]{36})\}?/i;
   for (const l of lines) {
     const m = re.exec(l);
     if (m) out.push({ path: m[1].trim(), ids: [normId(m[2]), normId(m[3])] });
@@ -101,7 +107,10 @@ function backupConflicts(projectRoot, conflicts, localTree) {
     if (!conflicts.some((c) => isSameOrUnder(rec.path, c.path))) continue;
     fs.copyFileSync(rec.file, path.join(dir, 'items', `${String(n++).padStart(5, '0')}-${rec.id}.yml`));
   }
-  fs.writeFileSync(path.join(dir, 'conflicts.json'), JSON.stringify({ at: new Date().toISOString(), conflicts }, null, 2));
+  fs.writeFileSync(
+    path.join(dir, 'conflicts.json'),
+    JSON.stringify({ at: new Date().toISOString(), conflicts }, null, 2),
+  );
   pruneBackups(projectRoot, 5);
   return { dir, files: n };
 }
@@ -114,9 +123,13 @@ function batchParents(parents) {
   const sorted = [...new Set(parents.map(normPath))].sort((a, b) => a.split('/').length - b.split('/').length);
   const batches = [];
   for (const p of sorted) {
-    const overlaps = (q) => p === q || isStrictlyBelow(p, q) && p.split('/').length - q.split('/').length <= 1 || isStrictlyBelow(q, p) && q.split('/').length - p.split('/').length <= 1;
+    const overlaps = (q) =>
+      p === q ||
+      (isStrictlyBelow(p, q) && p.split('/').length - q.split('/').length <= 1) ||
+      (isStrictlyBelow(q, p) && q.split('/').length - p.split('/').length <= 1);
     const b = batches.find((list) => !list.some(overlaps));
-    if (b) b.push(p); else batches.push([p]);
+    if (b) b.push(p);
+    else batches.push([p]);
   }
   return batches;
 }
@@ -143,7 +156,10 @@ function skipInWorkspace(ws, conflicts) {
   const tree = readTree(ws.itemsDir);
   let removed = 0;
   for (const rec of tree.byPath.values()) {
-    if (conflicts.some((c) => isSameOrUnder(rec.path, c.path))) { fs.rmSync(rec.file, { force: true }); removed++; }
+    if (conflicts.some((c) => isSameOrUnder(rec.path, c.path))) {
+      fs.rmSync(rec.file, { force: true });
+      removed++;
+    }
   }
   const before = mod.items.includes.length;
   mod.items.includes = mod.items.includes.filter((inc) => {
@@ -163,11 +179,17 @@ function ignorePathInModule(modulePath, dupPath) {
   const mod = JSON.parse(fs.readFileSync(modulePath, 'utf8'));
   let changed = false;
   mod.items.includes = mod.items.includes.filter((inc) => {
-    if (normPath(inc.path) === normPath(dupPath)) { changed = true; return false; }
+    if (normPath(inc.path) === normPath(dupPath)) {
+      changed = true;
+      return false;
+    }
     if (inc.scope !== 'SingleItem' && coveredBySelection(dupPath, inc)) {
       const rel = dupPath.slice(inc.path.replace(/\/+$/, '').length);
       inc.rules = inc.rules || [];
-      if (!inc.rules.some((r) => normPath(r.path) === normPath(rel))) { inc.rules.unshift({ path: rel, scope: 'Ignored' }); changed = true; }
+      if (!inc.rules.some((r) => normPath(r.path) === normPath(rel))) {
+        inc.rules.unshift({ path: rel, scope: 'Ignored' });
+        changed = true;
+      }
     }
     return true;
   });
@@ -176,6 +198,14 @@ function ignorePathInModule(modulePath, dupPath) {
 }
 
 module.exports = {
-  readTree, findConflicts, collisionsFromOutput, conflictFromCollision, backupConflicts,
-  batchParents, cleanupModule, skipInWorkspace, ignorePathInModule, parentPath,
+  readTree,
+  findConflicts,
+  collisionsFromOutput,
+  conflictFromCollision,
+  backupConflicts,
+  batchParents,
+  cleanupModule,
+  skipInWorkspace,
+  ignorePathInModule,
+  parentPath,
 };

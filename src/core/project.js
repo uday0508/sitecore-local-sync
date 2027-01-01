@@ -12,7 +12,9 @@ function loadProject(projectDir) {
   const root = path.resolve(projectDir);
   const sitecoreJsonPath = path.join(root, 'sitecore.json');
   if (!fs.existsSync(sitecoreJsonPath)) {
-    throw new Error(`No sitecore.json found in ${root}. Pick the root folder of your SitecoreAI solution (where you run "dotnet sitecore ...").`);
+    throw new Error(
+      `No sitecore.json found in ${root}. Pick the root folder of your SitecoreAI solution (where you run "dotnet sitecore ...").`,
+    );
   }
   const sitecoreJson = readJson(sitecoreJsonPath);
   const userJsonPath = path.join(root, '.sitecore', 'user.json');
@@ -33,8 +35,12 @@ function loadProject(projectDir) {
 
 function readJson(p) {
   // Strip a UTF-8 BOM, which Windows editors sometimes add.
-  const raw = fs.readFileSync(p, 'utf8').replace(/^﻿/, '');
-  try { return JSON.parse(raw); } catch (e) { throw new Error(`Could not parse ${p}: ${e.message}`); }
+  const raw = fs.readFileSync(p, 'utf8').replace(/^\uFEFF/, '');
+  try {
+    return JSON.parse(raw);
+  } catch (e) {
+    throw new Error(`Could not parse ${p}: ${e.message}`);
+  }
 }
 
 const LOCAL_HOST = /^(https?:\/\/)?(localhost|127\.0\.0\.1|\[::1\]|[^/]*\.localhost)(:\d+)?(\/|$)/i;
@@ -78,26 +84,33 @@ function resolveEndpoint(userJson, name) {
 const DEPLOY_HOST = /deploy-api|xmclouddeploy|deploy\.sitecorecloud\.io|auth\.sitecorecloud\.io/i;
 function isLoginEndpoint(name, ep) {
   if (DEPLOY_HOST.test(String(ep.host || ''))) return true;
-  return !ep.ref && !!(ep.authority || ep.accessToken || ep.refreshToken) && !isLocalHost(ep.host) && /^(xmcloud|sitecoreai|cloud)$/i.test(name);
+  return (
+    !ep.ref &&
+    !!(ep.authority || ep.accessToken || ep.refreshToken) &&
+    !isLocalHost(ep.host) &&
+    /^(xmcloud|sitecoreai|cloud)$/i.test(name)
+  );
 }
 
 function listEndpoints(userJson) {
   const eps = (userJson && userJson.endpoints) || {};
-  return Object.keys(eps).map((name) => {
-    const r = resolveEndpoint(userJson, name);
-    const host = r.host || '';
-    const isLocal = isLocalHost(host);
-    const login = isLoginEndpoint(name, eps[name]);
-    return {
-      name,
-      host,
-      ref: eps[name].ref || null,
-      allowWrite: !!eps[name].allowWrite,
-      isLocal,
-      kind: login ? 'login' : isLocal ? 'local' : 'cloud',
-      hasHost: !!host,
-    };
-  }).filter((e) => e.hasHost);
+  return Object.keys(eps)
+    .map((name) => {
+      const r = resolveEndpoint(userJson, name);
+      const host = r.host || '';
+      const isLocal = isLocalHost(host);
+      const login = isLoginEndpoint(name, eps[name]);
+      return {
+        name,
+        host,
+        ref: eps[name].ref || null,
+        allowWrite: !!eps[name].allowWrite,
+        isLocal,
+        kind: login ? 'login' : isLocal ? 'local' : 'cloud',
+        hasHost: !!host,
+      };
+    })
+    .filter((e) => e.hasHost);
 }
 
 module.exports = { loadProject, readJson, isLocalHost, isLoginEndpoint, getEndpoint, resolveEndpoint, listEndpoints };

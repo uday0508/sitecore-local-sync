@@ -153,7 +153,7 @@ Pick a cloud environment under **Copy to cloud environment** in the connection's
 
 ## AI agents (MCP server)
 
-DevSync includes an MCP server, so an AI agent can work with it: *"sync the Civic Type R page and its datasources to my local CM"*.
+DevSync includes an MCP server, so an AI agent can work with it: *"sync the Roadster GT page and its datasources to my local CM"*.
 
 | Tool | What it does |
 |---|---|

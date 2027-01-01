@@ -15,7 +15,10 @@ function parseSyncLink(uri) {
   const p = String(uri.path || '').replace(/^\/+/, '');
   if (p !== 'sync') throw new Error(`Unknown DevSync link "${p}".`);
   const q = new URLSearchParams(uri.query || '');
-  const host = String(q.get('host') || '').replace(/^https?:\/\//i, '').replace(/\/.*$/, '').toLowerCase();
+  const host = String(q.get('host') || '')
+    .replace(/^https?:\/\//i, '')
+    .replace(/\/.*$/, '')
+    .toLowerCase();
   const item = String(q.get('item') || '');
   const lang = String(q.get('lang') || 'en');
   const scope = String(q.get('scope') || 'SingleItem');
@@ -27,7 +30,11 @@ function parseSyncLink(uri) {
 }
 
 function hostOf(url) {
-  try { return new URL(/^https?:/i.test(url) ? url : `https://${url}`).hostname.toLowerCase(); } catch { return ''; }
+  try {
+    return new URL(/^https?:/i.test(url) ? url : `https://${url}`).hostname.toLowerCase();
+  } catch {
+    return '';
+  }
 }
 
 module.exports = { parseSyncLink, hostOf, SCOPES };
