@@ -165,9 +165,9 @@
     }, arg),
     runFix: async ({ id }) => {
       const ev = (m) => listener && listener({ type: 'fix', id, state: 'running', message: m });
-      await wait(400); ev('Starting Docker Desktop…'); await wait(900); ev('Waiting for the CM…'); await wait(900);
+      await wait(400); ev('Starting Docker Desktop…'); await wait(900); ev('Waiting for Docker…'); await wait(900);
       listener && listener({ type: 'fix', id, state: 'done', message: 'Done' });
-      return okr({ message: 'Docker and your containers are running.' });
+      return okr({ message: 'Docker is running. Start your containers with ./up.ps1.' });
     },
     cancelFix: async () => okr(true),
     doctor: async () => {

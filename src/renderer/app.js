@@ -249,7 +249,7 @@ function blocker() {
   if (!state.project) return { kind: 'project', reason: 'Open your project to start', act: ['Open project', pickProject] };
   if (state.fixing) {
     const f = state.fixing;
-    if (f.state === 'failed') return { kind: 'fix', title: `${FIX_LABEL[f.id] || 'Fix'} didn't work`, fix: firstSentence(f.message, 160), banner: 'err', act: ['Try again', () => runBannerFix(f.id)], act2: ['Check setup', openDoctor], tip: f.message, localOnly: true };
+    if (f.state === 'failed') return { kind: 'fix', title: `${FIX_LABEL[f.id] || 'Fix'} didn't work`, fix: String(f.message).slice(0, 300), banner: 'err', act: ['Try again', () => runBannerFix(f.id)], act2: ['Check setup', openDoctor], tip: f.message, localOnly: true };
     return { kind: 'fix', banner: 'info', title: FIX_PROGRESS[f.id] || 'Fixing…', fix: f.message || 'This can take a few minutes. The output is in the Log tab.', act2: ['Cancel', () => api.cancelFix()], localOnly: true };
   }
   if (state.login) {
@@ -793,9 +793,9 @@ function confirmCopy(profile, planned) {
 
 // ---------- check setup ----------
 // One-click fixes (src/core/fixes.js). Labels for buttons, and what the banner says while one runs.
-const FIX_LABEL = { 'cli-restore': 'Restore CLI', 'cli-update': 'Update CLI', 'plugins-install': 'Install plugins', 'docker-start': 'Start Docker', 'containers-up': 'Start containers', 'images-pull': 'Pull newest images', 'cert-trust': 'Trust certificate', 'local-connect': 'Connect local CM', 'cm-logs': 'Show CM log', login: 'Log in', 'login-org': 'Log in again' };
-const FIX_PROGRESS = { 'cli-restore': 'Restoring the Sitecore CLI…', 'cli-update': 'Updating the Sitecore CLI…', 'plugins-install': 'Installing CLI plugins…', 'docker-start': 'Starting Docker…', 'containers-up': 'Starting your containers…', 'images-pull': 'Pulling the newest images…', 'cert-trust': 'Trusting the local certificate…', 'local-connect': 'Connecting your local CM…', 'cm-logs': 'Reading the CM log…' };
-const PREFLIGHT_FIX = { 'docker-down': 'docker-start', 'containers-down': 'containers-up', 'cm-down': 'containers-up', 'cm-no-route': 'containers-up', 'cm-unhealthy': 'cm-logs', certificate: 'cert-trust', cli: 'cli-restore', endpoint: 'local-connect', 'allow-write': 'local-connect' };
+const FIX_LABEL = { 'cli-restore': 'Restore CLI', 'cli-update': 'Update CLI', 'plugins-install': 'Install plugins', 'docker-start': 'Start Docker', 'cert-trust': 'Trust certificate', 'local-connect': 'Connect local CM', 'cm-logs': 'Show CM log', login: 'Log in', 'login-org': 'Log in again' };
+const FIX_PROGRESS = { 'cli-restore': 'Restoring the Sitecore CLI…', 'cli-update': 'Updating the Sitecore CLI…', 'plugins-install': 'Installing CLI plugins…', 'docker-start': 'Starting Docker…', 'cert-trust': 'Trusting the local certificate…', 'local-connect': 'Connecting your local CM…', 'cm-logs': 'Reading the CM log…' };
+const PREFLIGHT_FIX = { 'docker-down': 'docker-start', 'cm-unhealthy': 'cm-logs', certificate: 'cert-trust', cli: 'cli-restore', endpoint: 'local-connect', 'allow-write': 'local-connect' };
 const isLoginFix = (id) => id === 'login' || id === 'login-org';
 
 /** Run one fix on the host. Progress comes in as 'fix' events (see onEvent). */
@@ -816,12 +816,11 @@ async function runBannerFix(id) {
   if (state.fixing && state.fixing.state === 'running') return;
   if (isLoginFix(id)) return startLogin({ switchOrg: id === 'login-org' });
   const f = FIX_LABEL[id];
-  if (id === 'cli-update' || id === 'images-pull') { if (!(await askConfirm({ title: `${f}?`, text: FIX_CONFIRM[id], ok: f }))) return; }
+  if (id === 'cli-update') { if (!(await askConfirm({ title: `${f}?`, text: FIX_CONFIRM[id], ok: f }))) return; }
   if (await runFixOnHost(id)) { if (id === 'local-connect') await refreshAfterLogin(true); else await checkLocal(); }
 }
 const FIX_CONFIRM = {
   'cli-update': 'Updates the Sitecore CLI in .config/dotnet-tools.json and the plugins in sitecore.json. Commit those files so your team gets the same version.',
-  'images-pull': 'Downloads the newest Sitecore base images (several GB), rebuilds your images on them and restarts your containers. This can take a while.',
 };
 
 const DOCTOR_LABELS = [['project', 'Project'], ['cli', 'Sitecore CLI'], ['plugins', 'CLI plugins'], ['login', 'Cloud login'], ['docker', 'Docker'], ['local-cm', 'Local CM'], ['base-image', 'CM base image']];
@@ -843,7 +842,7 @@ async function openDoctor() {
     setBusy(true);
     const ok = await runFixOnHost(a.id);
     state.fixRow = null;
-    if (!ok) { prog.className = 'fix-progress err'; prog.textContent = firstSentence(state.fixing.message, 200); state.fixing = null; updateActions(); setBusy(false); return false; }
+    if (!ok) { prog.className = 'fix-progress err'; prog.textContent = String(state.fixing.message).slice(0, 400); state.fixing = null; updateActions(); setBusy(false); return false; }
     checkLocal({ quiet: true });
     await openDoctor();
     return true;
@@ -853,7 +852,8 @@ async function openDoctor() {
       el('span', { class: 'ico' }, ICON[c.status] || '?'),
       el('span', { class: 'lbl' }, c.label),
       el('div', {}, el('div', { class: 'det' }, c.detail || ''),
-        c.fix && c.status !== 'ok' && !c.action ? el('div', { class: 'fix' }, el('b', {}, 'Fix: '), c.fix) : '',
+        c.evidence ? el('div', { class: 'evidence', title: c.evidence }, c.evidence) : '',
+        c.fix && c.status !== 'ok' && (!c.action || c.id === 'local-cm') ? el('div', { class: 'fix' }, el('b', {}, 'Fix: '), c.fix) : '',
         el('div', { class: 'fix-progress hidden' })),
       c.action ? el('button', { type: 'button', class: `btn small fix-btn ${c.status === 'fail' ? 'primary' : ''}`, title: c.fix || '', onclick: () => fixRow(c, r) }, c.action.label) : el('span'));
     return r;
@@ -880,7 +880,7 @@ async function openDoctor() {
         state.fixRow = prog; setBusy(true);
         const okFix = await runFixOnHost(x.c.action.id);
         state.fixRow = null;
-        if (!okFix) { prog.className = 'fix-progress err'; prog.textContent = firstSentence(state.fixing.message, 200); state.fixing = null; updateActions(); setBusy(false); return; }
+        if (!okFix) { prog.className = 'fix-progress err'; prog.textContent = String(state.fixing.message).slice(0, 400); state.fixing = null; updateActions(); setBusy(false); return; }
         prog.className = 'fix-progress ok'; prog.textContent = 'Done';
       }
       const login = auto.find((y) => isLoginFix(y.c.action.id));

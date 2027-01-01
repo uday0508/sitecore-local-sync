@@ -26,6 +26,7 @@ const { cliSessionProvider } = require('./auth');
 const { resolveEndpoint, isLocalHost } = require('./project');
 const { scanProject } = require('./codeScan');
 const { action, composeDir } = require('./fixes');
+const { diagnoseCm } = require('./cmHealth');
 
 const STALE_DAYS = 30;
 const CM_IMAGE = /(sitecore-)?(xmcloud|sitecoreai)[\w.-]*-cm\b|[/_-]cm:/i;
@@ -126,8 +127,9 @@ async function checkDocker(exec, now, scan = () => null) {
   }
   const rows = ps.stdout.split(/\r?\n/).filter(Boolean).map((l) => { const [name, image, status] = l.split('\t'); return { name, image, status }; });
   const cm = rows.find((r) => CM_IMAGE.test(r.image || '')) || rows.find((r) => CM_NAME.test(r.name || ''));
+  const health = cm ? (/\(unhealthy\)/i.test(cm.status) ? ' (unhealthy)' : /health: starting/i.test(cm.status) ? ' (starting)' : '') : '';
   const docker = cm
-    ? result('docker', 'Docker', 'ok', `${cm.name} is running`)
+    ? { ...result('docker', 'Docker', 'ok', `${cm.name} is running${health}`), container: cm.name }
     : result('docker', 'Docker', 'fail', 'No CM container is running.', 'Run ./up.ps1 in the project folder.');
   return [docker, await checkBaseImage(exec, cm, now, scan)];
 }
@@ -201,7 +203,7 @@ async function checkLocalCm(project, target, fetchLocal, localClient) {
       : result('local-cm', 'Local CM', 'fail', `${base} did not answer.`, 'Run ./up.ps1, wait for the CM, then check again.');
   }
   if (res.status >= 500) return result('local-cm', 'Local CM', 'warn', `${base} returns HTTP ${res.status}; it may still be starting.`, 'Wait a minute. If it stays, run "docker compose logs cm".');
-  if (res.status === 404) return result('local-cm', 'Local CM', 'fail', `${base} isn't up yet: the proxy has no healthy CM to route to (404).`, 'Start or restart the containers, then wait for the CM.');
+  if (res.status === 404) return result('local-cm', 'Local CM', 'fail', `${base} isn't up yet: the proxy has no healthy CM to route to (404).`, 'Run ./up.ps1, then wait for the CM.');
   if (!localClient) return result('local-cm', 'Local CM', 'ok', `${base} answers`);
   try {
     const sites = await localClient.listSites();
@@ -229,35 +231,51 @@ async function runHealthCheck({ project, source, target, dotnet, fetchLocal = fe
   ]);
   const order = ['project', 'cli', 'plugins', 'login', 'docker', 'local-cm', 'base-image'];
   checks.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+  await explainLocalCm(checks, exec);
   attachActions(checks, project);
+  for (const c of checks) delete c.container;
   const summary = { ok: 0, warn: 0, fail: 0, skip: 0 };
   for (const c of checks) summary[c.status]++;
   return { checks, summary, healthy: summary.fail === 0 };
 }
 
+/** When the CM container runs but the CM doesn't answer, say why (health check + log). */
+async function explainLocalCm(checks, exec) {
+  const cm = checks.find((c) => c.id === 'local-cm');
+  const docker = checks.find((c) => c.id === 'docker');
+  if (!cm || !docker || !docker.container || cm.status === 'ok' || !/isn't up yet|did not answer|not serving/i.test(cm.detail || '')) return;
+  const d = await diagnoseCm(exec, docker.container).catch(() => null);
+  if (!d || !d.reason) return;
+  const host = (/^(https?:\/\/[^\s/]+)/.exec(cm.detail) || [])[1] || 'The local CM';
+  cm.status = d.state === 'starting' ? 'warn' : 'fail';
+  cm.detail = `${host} isn't up yet. ${d.reason}`;
+  cm.fix = d.fix;
+  cm.cmFix = d.fixId || 'none';
+  if (d.evidence && d.evidence !== d.reason) cm.evidence = d.evidence;
+}
+
 /** The one-click fix for each problem DevSync can fix by itself (see fixes.js). */
 function attachActions(checks, project) {
   const by = Object.fromEntries(checks.map((c) => [c.id, c]));
-  const dockerOk = by.docker && by.docker.status === 'ok';
-  const hasCompose = !!composeDir(project.root);
+    const hasCompose = !!composeDir(project.root);
   for (const c of checks) {
     if (c.status === 'ok' || c.status === 'skip') continue;
     const d = c.detail || '';
     let id = null;
+    if (c.cmFix) { if (c.cmFix !== 'none' && hasCompose) c.action = action(c.cmFix); delete c.cmFix; continue; }
     if (c.id === 'cli') id = c.status === 'fail' ? 'cli-restore' : 'cli-update';
     else if (c.id === 'plugins' && c.status === 'fail') id = 'plugins-install';
     else if (c.id === 'login') id = /different organization/i.test(d) ? 'login-org' : /No cloud environment/i.test(d) ? null : 'login';
-    else if (c.id === 'docker') id = /not running/i.test(d) ? 'docker-start' : /No CM container/i.test(d) && hasCompose ? 'containers-up' : null;
+    else if (c.id === 'docker') id = /not running/i.test(d) ? 'docker-start' : null;
     else if (c.id === 'local-cm') {
       if (/No local CM endpoint/i.test(d)) id = 'local-connect';
       else if (/certificate/i.test(d)) id = 'cert-trust';
       else if (/did not answer|isn't up yet/i.test(d)) {
-        id = dockerOk && hasCompose ? 'containers-up' : null;
-        if (!dockerOk && by.docker && by.docker.status === 'fail' && /not running/i.test(by.docker.detail || '')) c.fix = 'Starts with Docker (above).';
+        if (by.docker && by.docker.status === 'fail' && /not running/i.test(by.docker.detail || '')) c.fix = 'Start Docker (above), then run ./up.ps1.';
       }
       else if (/HTTP 5\d\d/i.test(d) && hasCompose) id = 'cm-logs';
-      else if (/Authoring API failed/i.test(d)) id = /\b404\b|not serving/i.test(d) ? (hasCompose ? 'containers-up' : null) : 'login';
-    } else if (c.id === 'base-image' && /docker compose pull/i.test(c.fix || '') && hasCompose) id = 'images-pull';
+      else if (/Authoring API failed/i.test(d)) id = /\b404\b|not serving/i.test(d) ? null : 'login';
+    }
     if (id) c.action = action(id);
   }
   // The login message already names the command; keep the row to one sentence.

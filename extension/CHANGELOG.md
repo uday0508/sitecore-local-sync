@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.4.4
+
+- **Removed Start containers, Restart CM and Pull newest images.** Container start-up and image rebuilds differ too much between projects, so they stay with your project's `./up.ps1`. **Start Docker** now only opens Docker Desktop (switching to Windows containers if needed) and waits until Docker answers.
+- Check setup still tells you why the CM container isn't healthy, with the line from its log, and **Show CM log** where it helps.
+
+## 0.4.3
+
+- **Check setup says why the local CM isn't up.** When the CM container runs but doesn't answer (the proxy's "404 page not found"), DevSync reads the container's health check and log and names the cause: license missing or expired, databases or Solr unreachable, a missing assembly in your build, an invalid config patch, a failing health check, or still starting. It shows the line from the log and the matching fix: **Restart CM** (new), **Start containers**, or what to do yourself.
+- **Pull newest images works with starter-kit builds.** Instead of `docker compose build --pull` (which also tried to download images your project builds itself, and failed), DevSync downloads each Sitecore base image your Dockerfiles start from, then runs `docker compose build`.
+- **Errors are shown in full.** A failed fix used to show only its first sentence ("Rebuilding the images failed."), which hid the reason.
+- The Docker row shows when the CM container is unhealthy or still starting.
+
 ## 0.4.2
 
 - **Local CM "404" read correctly.** When the local proxy (Traefik) has no healthy CM to send requests to, it answers 404. DevSync used to count that as "the CM answers" and then blamed the login. Now Check setup and the Sync card say the CM isn't up yet and offer **Start containers**.

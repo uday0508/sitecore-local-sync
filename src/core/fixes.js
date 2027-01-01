@@ -8,9 +8,7 @@
  *   cli-restore      dotnet tool restore
  *   cli-update       dotnet tool update sitecore.cli + dotnet sitecore plugin init --overwrite  (asks first)
  *   plugins-install  dotnet sitecore plugin init --overwrite
- *   docker-start     start Docker Desktop (Windows containers), then the project's containers
- *   containers-up    docker compose up -d, then wait for the CM
- *   images-pull      docker compose pull + build --pull + up -d (newest base images)          (asks first)
+ *   docker-start     start Docker Desktop (Windows containers) and wait until Docker answers
  *   cert-trust       mkcert -install
  *   local-connect    dotnet sitecore connect … -n <local>
  *   cm-logs          docker compose logs --tail 200 cm  (into the log)
@@ -28,8 +26,6 @@ const FIXES = {
   'cli-update': { label: 'Update CLI', confirm: 'Updates the Sitecore CLI in .config/dotnet-tools.json and the plugins in sitecore.json. Commit those files so your team gets the same version.' },
   'plugins-install': { label: 'Install plugins' },
   'docker-start': { label: 'Start Docker' },
-  'containers-up': { label: 'Start containers' },
-  'images-pull': { label: 'Pull newest images', confirm: 'Downloads the newest Sitecore base images (several GB), rebuilds your images on them and restarts your containers. This can take a while.' },
   'cert-trust': { label: 'Trust certificate' },
   'local-connect': { label: 'Connect local CM' },
   'cm-logs': { label: 'Show CM log' },
@@ -122,31 +118,6 @@ async function runFix(id, ctx) {
     while (Date.now() < until) { if (await test()) return true; onProgress(what); await sleep(pollMs, signal); }
     return false;
   };
-  const cmHealthy = async () => {
-    if (!ctx.localHost || !ctx.fetchLocal) return true;
-    const base = /^https?:\/\//i.test(ctx.localHost) ? ctx.localHost.replace(/\/+$/, '') : `https://${ctx.localHost}`;
-    try { const r = await ctx.fetchLocal(`${base}/healthz/live`, { method: 'GET', signal: AbortSignal.timeout(10000) }); return r.status < 400; } catch { return false; } // 404 = proxy without a healthy CM
-  };
-  // docker compose up -d. A dependency that isn't healthy yet (the CM's first start after new
-  // images is slow) makes "up" give up early: then wait for the CM and run "up" again for the rest.
-  const containersUp = async () => {
-    const dir = composeDir(root);
-    if (!dir) throw new Error('No docker-compose.yml found in the project. Run ./up.ps1 yourself.');
-    onProgress('Starting containers…');
-    let r = await sh('docker', ['compose', 'up', '-d'], { cwd: dir, timeoutMs: 45 * 60 * 1000, allowFail: true });
-    const slow = (lines) => /dependency failed to start|is unhealthy|did not become healthy/i.test(lines.join('\n'));
-    if (r.code !== 0 && !slow(r.lines)) {
-      throw new Error(`Starting the containers failed. ${dockerReasonFrom(r.lines) || keyLine(r.lines) || 'See the Log tab.'}`);
-    }
-    onProgress('Waiting for the CM (first start can take a few minutes)…');
-    if (!(await waitFor(cmHealthy, ctx.waitMs || 10 * 60 * 1000, 'Waiting for the CM…'))) throw new Error('The containers started, but the CM did not answer within 10 minutes. Click "Show CM log" to see why.');
-    if (r.code !== 0) {
-      onProgress('Starting the remaining containers…');
-      r = await sh('docker', ['compose', 'up', '-d'], { cwd: dir, timeoutMs: 15 * 60 * 1000, allowFail: true });
-      if (r.code !== 0) throw new Error(`The CM is up, but some containers didn't start. ${dockerReasonFrom(r.lines) || keyLine(r.lines) || 'See the Log tab.'}`);
-    }
-  };
-
   switch (id) {
     case 'cli-restore':
       await sh(dotnet, ['tool', 'restore'], { missing: 'dotnet was not found. Install the .NET SDK.' });
@@ -184,24 +155,7 @@ async function runFix(id, ctx) {
           await waitFor(dockerUp, ctx.waitMs || 2 * 60 * 1000, 'Waiting for Docker…');
         }
       }
-      if (composeDir(root)) await containersUp();
-      return { message: composeDir(root) ? 'Docker and your containers are running.' : 'Docker is running. Start your containers with ./up.ps1.' };
-    }
-    case 'containers-up':
-      if (!(await dockerUp())) return runFix('docker-start', ctx);
-      await containersUp();
-      return { message: 'Containers are running and the CM answers.' };
-    case 'images-pull': {
-      const dir = composeDir(root);
-      if (!dir) throw new Error('No docker-compose.yml found in the project.');
-      // Your CM (and other Sitecore) images are built FROM the Sitecore base images, so pulling
-      // alone doesn't refresh them: pull the ready-made ones, then rebuild with --pull.
-      onProgress('Downloading the newest images…');
-      await sh('docker', ['compose', 'pull', '--ignore-buildable'], { cwd: dir, timeoutMs: 90 * 60 * 1000, allowFail: true });
-      onProgress('Rebuilding your images on the newest Sitecore base images…');
-      await sh('docker', ['compose', 'build', '--pull'], { cwd: dir, timeoutMs: 120 * 60 * 1000, failed: 'Rebuilding the images failed.' });
-      await containersUp();
-      return { message: 'Images updated to the newest base image, and the containers restarted.' };
+      return { message: 'Docker is running. Start your containers with ./up.ps1.' };
     }
     case 'cert-trust':
       await sh('mkcert', ['-install'], { missing: 'mkcert was not found. Run your project\'s init.ps1 (it installs mkcert), then try again.' });
